@@ -1,0 +1,115 @@
+/* ClimoraWeather — Federatie v1: het collectieve brein.
+ * Hoe meer apparaten meedoen, hoe slimmer én sneller CAELIA wordt:
+ *  - SLIMMER: elke getrainde browser doneert geanonimiseerde, gemiddelde
+ *    netwerkgewichten per klimaatcel (0,5° grid — geen namen, geen exacte
+ *    locatie, geen PII). Donaties worden samengevoegd in
+ *    data/collective-brain.json en komen via een warm start bij iedereen
+ *    terug: het netwerk begint dan al met kennis van andere apparaten.
+ *  - SNELLER: met een collectieve warm start traint CAELIA in 8 epochs
+ *    i.p.v. 25 (korte verfijning i.p.v. leren vanaf nul).
+ * Privacy: alleen {W,B}-gewichten + sessieteller; doneren is opt-in.
+ * Publicatie gaat NÓÓIT automatisch: donaties worden als bestand ge-exporteerd
+ * en belanden via een pull request in data/collective-brain.json — eerst
+ * nakijken door de beheerder. */
+(function () {
+  "use strict";
+
+  const OPTIN_KEY = "climora_federate_optin";
+  const DONATE_KEY = cell => `caelia_donation_${cell}`;
+  const CACHE_KEY = "caelia_collective_cache";
+  const SNAPSHOT_URL = "data/collective-brain.json";
+
+  function cellOf(lat, lon) {
+    /* 0,5° klimaatcel: deelt locatie af tot grof raster (geen exacte plek) */
+    const c = (v) => Math.round(v * 2) / 2;
+    return `${c(lat).toFixed(1)}_${c(lon).toFixed(1)}`;
+  }
+
+  function optIn() { try { return localStorage.getItem(OPTIN_KEY) === "1"; } catch { return false; } }
+  function setOptIn(on) { try { localStorage.setItem(OPTIN_KEY, on ? "1" : "0"); } catch { /* negeer */ } }
+
+  /** Doneer gemiddelde gewichten voor deze cel (alleen bij opt-in). */
+  function donate(lat, lon, net, sessions) {
+    if (!optIn() || !net || !net.W) return false;
+    const cell = cellOf(lat, lon);
+    let cur = null;
+    try { cur = JSON.parse(localStorage.getItem(DONATE_KEY(cell))); } catch { cur = null; }
+    const n = (cur && cur.count) || 0;
+    /* lopend gemiddelde van gewichten (w0 = eerste donatie) */
+    const merged = { W: [], B: [], count: n + 1, sessions: ((cur && cur.sessions) || 0) + (sessions || 1) };
+    for (let l = 0; l < net.W.length; l++) {
+      merged.W.push(net.W[l].map((row, i) => row.map((w, j) => ((cur && cur.W[l][i][j] || 0) * n + w) / (n + 1))));
+      merged.B.push(net.B[l].map((b, i) => ((cur && cur.B[l][i] || 0) * n + b) / (n + 1)));
+    }
+    try { localStorage.setItem(DONATE_KEY(cell), JSON.stringify(merged)); return true; } catch { return false; }
+  }
+
+  /** Haal de collectieve snapshot op (één keer per sessie, offline-safe). */
+  let fetched = false;
+  async function fetchSnapshot() {
+    if (fetched) return cached();
+    fetched = true;
+    try {
+      const r = await fetch(SNAPSHOT_URL, { cache: "no-cache" });
+      if (r.ok) {
+        const data = await r.json();
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch { /* vol */ }
+        return data;
+      }
+    } catch { /* offline of bestand ontbreekt: cache gebruiken */ }
+    return cached();
+  }
+
+  function cached() {
+    try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || { cells: {} }; } catch { return { cells: {} }; }
+  }
+
+  /** Collectieve warm start voor deze locatie (of null). */
+  function warmFor(lat, lon) {
+    const cell = cellOf(lat, lon);
+    const snap = cached();
+    const e = snap && snap.cells && snap.cells[cell];
+    if (e && e.W && e.B && (e.devices || 1) > 0) return { ...e, cell };
+    return null;
+  }
+
+  /** Exporteer de eigen donatie als breincodedocument — bedoeld voor een PR
+   *  naar data/collective-brain.json (eerst nakijken, nooit auto-push). */
+  function exportBrainFile(lat, lon) {
+    const cell = cellOf(lat, lon);
+    let don = null;
+    try { don = JSON.parse(localStorage.getItem(DONATE_KEY(cell))); } catch { don = null; }
+    if (!don) return null;
+    return { cell, entry: { W: don.W, B: don.B, sessions: don.sessions, devices: don.count, updated: new Date().toISOString() } };
+  }
+
+  function downloadBrainFile(lat, lon) {
+    const doc = exportBrainFile(lat, lon);
+    if (!doc) return false;
+    const blob = new Blob([JSON.stringify({ cells: { [doc.cell]: doc.entry } }, null, 1)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `collectieve-breincel-${doc.cell}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return true;
+  }
+
+  function stats() {
+    const snap = cached();
+    const cells = snap && snap.cells ? Object.keys(snap.cells).length : 0;
+    let donations = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("caelia_donation_")) {
+          const v = JSON.parse(localStorage.getItem(k));
+          donations += (v && v.count) || 0;
+        }
+      }
+    } catch { /* negeer */ }
+    return { optIn: optIn(), cells, donations };
+  }
+
+  window.ClimoraFederate = { cellOf, donate, warmFor, fetchSnapshot, exportBrainFile, downloadBrainFile, stats, optIn, setOptIn };
+})();

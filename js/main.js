@@ -134,13 +134,21 @@
     ]);
 
     const models = [];
+    const sourcesOk = new Set(), sourcesFail = new Set();
     if (modelsRes.status === "fulfilled") {
       for (const r of modelsRes.value) {
         if (!r) continue;
         const meta = API().OM_MODELS.find(m => m.id === r.modelId);
-        models.push({ modelId: r.modelId, name: meta ? meta.name : r.modelId, daily: r.daily });
+        const name = meta ? meta.name : r.modelId;
+        models.push({ modelId: r.modelId, name, daily: r.daily });
+        if (r.daily && r.daily.time && r.daily.time.length) sourcesOk.add(name); else sourcesFail.add(name);
       }
+    } else {
+      for (const m of API().OM_MODELS) sourcesFail.add(m.name);
     }
+    if (metNoRes.status === "fulfilled" && metNoRes.value) sourcesOk.add("MET Norway API"); else sourcesFail.add("MET Norway API");
+    state.sourcesOk = [...sourcesOk];
+    state.sourcesFail = [...sourcesFail];
     if (metNoRes.status === "fulfilled" && metNoRes.value) models.push(metNoRes.value);
 
     if (!models.length) {
@@ -231,9 +239,11 @@
     }
   }
 
-  function startCaeliaBrain(archive) {
+  async function startCaeliaBrain(archive) {
     const loc = state.location;
     try {
+      /* collectieve snapshot ophalen vóór training (collectieve warm start) */
+      if (window.ClimoraFederate) { try { await window.ClimoraFederate.fetchSnapshot(); } catch { /* offline ok */ } }
       Caelia().startCaeliaBrain({
         lat: loc.lat, lon: loc.lon,
         daily: state.daily, extended: state.extended, archive,
@@ -698,6 +708,11 @@
 
     renderBanditQ(locKeyNow());
     renderDeviceAI(locKeyNow());
+    renderSources();
+    renderVault();
+    renderFederate();
+    renderGuardianIdle();
+    runHealthQuiet();
 
     const info = state.caeliaInfo || {};
     const regimes = Object.keys(info.regimes || {}).map(r => {
@@ -765,6 +780,136 @@
     }
     el.innerHTML = title + body;
     show("device-ai", true);
+  }
+
+  /* ══ Beheer: bronnen, kluis, Guardian, federatie, zelfcontrole ══ */
+  function renderSources() {
+    const el = $("sources-list");
+    if (!el) return;
+    $("h-sources").textContent = I18N().t("h_sources");
+    $("sources-sub").textContent = I18N().t("sources_sub", { ok: state.sourcesOk.length, fail: state.sourcesFail.length, total: state.sourcesOk.length + state.sourcesFail.length });
+    const rows = state.sourcesOk.map(n => sourceRow(n, true))
+      .concat(state.sourcesFail.map(n => sourceRow(n, false)));
+    el.innerHTML = rows.join("") + `<p class="muted small">${escapeHtml(I18N().t("sources_note"))}</p>`;
+  }
+  function sourceRow(name, okStatus) {
+    return `<div class="weight-row"><span class="w-name">${escapeHtml(name)}</span>
+      <div class="w-bar"><span style="width:${okStatus ? 100 : 6}%;background:${okStatus ? "var(--good)" : "var(--danger)"}"></span></div>
+      <span class="w-pct">${okStatus ? "✓" : "✕"}</span></div>`;
+  }
+
+  function renderVault() {
+    const el = $("vault-body");
+    if (!el) return;
+    $("h-vault").textContent = I18N().t("h_vault");
+    $("vault-sub").textContent = I18N().t("vault_sub");
+    const st = window.ClimoraVault ? window.ClimoraVault.status() : { sealed: false };
+    el.innerHTML = `
+      <p class="muted small">${st.sealed ? escapeHtml(I18N().t("vault_sealed")) : escapeHtml(I18N().t("vault_empty"))}</p>
+      <div class="vault-row">
+        <input type="password" id="vault-pass" placeholder="${escapeHtml(I18N().t("vault_pass_ph"))}" autocomplete="new-password" />
+        <input type="password" id="vault-key" placeholder="${escapeHtml(I18N().t("vault_key_ph"))}" autocomplete="off" ${st.sealed ? "disabled" : ""} />
+        <button class="btn-secondary" id="btn-vault-save">${escapeHtml(I18N().t("vault_save"))}</button>
+        ${st.sealed ? `<button class="btn-secondary" id="btn-vault-clear">${escapeHtml(I18N().t("vault_clear"))}</button>` : ""}
+      </div>
+      <p class="muted small">${escapeHtml(I18N().t("vault_note"))}</p>`;
+    const btn = $("btn-vault-save");
+    if (btn) btn.addEventListener("click", async () => {
+      const pass = $("vault-pass").value, key = $("vault-key").value;
+      const note = $("vault-status-note");
+      try {
+        await window.ClimoraVault.setKey(pass, key.trim());
+        $("vault-pass").value = ""; $("vault-key").value = "";
+        renderVault();
+      } catch (e) {
+        alert(I18N().t("vault_err") + ": " + e.message);
+      }
+    });
+    const clr = $("btn-vault-clear");
+    if (clr) clr.addEventListener("click", () => { window.ClimoraVault.clear(); renderVault(); });
+  }
+
+  function renderGuardianIdle() {
+    const el = $("guardian-body");
+    if (!el) return;
+    $("h-guardian").textContent = I18N().t("h_guardian");
+    $("guardian-sub").textContent = I18N().t("guardian_sub");
+    const hasKey = window.ClimoraVault && window.ClimoraVault.hasKey();
+    el.innerHTML = `
+      <p class="muted small">${hasKey ? escapeHtml(I18N().t("guardian_ready")) : escapeHtml(I18N().t("guardian_need_key"))}</p>
+      <div class="vault-row">
+        <input type="password" id="guardian-pass" placeholder="${escapeHtml(I18N().t("vault_pass_ph"))}" autocomplete="current-password" />
+        <button class="btn-secondary" id="btn-guardian-run">${escapeHtml(I18N().t("guardian_run"))}</button>
+      </div>
+      <div id="guardian-result"></div>`;
+    $("btn-guardian-run").addEventListener("click", () => runGuardian());
+  }
+
+  async function runGuardian() {
+    const out = $("guardian-result");
+    out.innerHTML = `<p class="muted small">${escapeHtml(I18N().t("guardian_running"))}</p>`;
+    try {
+      const pass = $("guardian-pass").value;
+      const result = await window.ClimoraGuardian.run(state, pass);
+      $("guardian-pass").value = "";
+      const a = result.advice || {};
+      const findings = (a.bevindingen || []).map(b => `<div class="insight-item"><strong>${escapeHtml(b.naam)}</strong> (${escapeHtml(b.ernst)}): ${escapeHtml(b.tekst)}</div>`).join("") || `<p class="muted small">—</p>`;
+      const recs = (a.aanbevelingen || []).map(r => `<div class="insight-item">☑ ${escapeHtml(r)}</div>`).join("");
+      out.innerHTML = `
+        <p><strong>${escapeHtml(I18N().t("guardian_risk"))}:</strong> <span class="q-badge ${result.risk >= 7 ? "q-low" : result.risk >= 4 ? "q-med" : "q-high"}">${result.risk}/10</span> <span class="muted small">· ${escapeHtml(result.model)}</span></p>
+        <p class="muted small">${escapeHtml(a.samenvatting || "")}</p>
+        <h3 class="small muted" style="margin:10px 0 4px">${escapeHtml(I18N().t("guardian_findings"))}</h3>${findings}
+        <h3 class="small muted" style="margin:10px 0 4px">${escapeHtml(I18N().t("guardian_recs"))}</h3>${recs}
+        <button class="btn-secondary" id="btn-guardian-stage">${escapeHtml(I18N().t("guardian_stage"))}</button>
+        <p class="muted small">${escapeHtml(I18N().t("guardian_stage_note"))}</p>`;
+      $("btn-guardian-stage").addEventListener("click", () => {
+        window.ClimoraGuardian.downloadStagedPatch(result);
+      });
+    } catch (e) {
+      out.innerHTML = `<p class="muted small" style="color:var(--danger)">${escapeHtml(e.message)}</p>`;
+    }
+  }
+
+  function renderFederate() {
+    const el = $("federate-body");
+    if (!el) return;
+    const F = window.ClimoraFederate;
+    if (!F) return;
+    $("h-federate").textContent = I18N().t("h_federate");
+    $("federate-sub").textContent = I18N().t("federate_sub");
+    const s = F.stats();
+    const loc = state.location;
+    el.innerHTML = `
+      <p class="muted small">${escapeHtml(I18N().t("federate_desc"))}</p>
+      <label class="fed-toggle"><input type="checkbox" id="fed-optin" ${s.optIn ? "checked" : ""} />
+        ${escapeHtml(I18N().t("federate_optin"))}</label>
+      <p class="muted small">${escapeHtml(I18N().t("federate_stats", { cells: s.cells, donations: s.donations }))}</p>
+      ${loc ? `<button class="btn-secondary" id="btn-fed-export">${escapeHtml(I18N().t("federate_export"))}</button>` : ""}
+      <p class="muted small">${escapeHtml(I18N().t("federate_note"))}</p>`;
+    $("fed-optin").addEventListener("change", e => { F.setOptIn(e.target.checked); renderFederate(); });
+    const btn = $("btn-fed-export");
+    if (btn) btn.addEventListener("click", () => {
+      if (!F.downloadBrainFile(loc.lat, loc.lon)) alert(I18N().t("federate_none"));
+    });
+  }
+
+  async function runHealthQuiet() {
+    const el = $("health-body");
+    if (!el || !window.ClimoraHealth) return;
+    $("h-health").textContent = I18N().t("h_health");
+    $("health-sub").textContent = I18N().t("health_sub");
+    try {
+      const report = await window.ClimoraHealth.collect(state);
+      const risk = window.ClimoraHealth.riskScore(report);
+      el.innerHTML = report.checks.map(c =>
+        `<div class="weight-row"><span class="w-name">${escapeHtml(c.name)}</span>
+         <div class="w-bar"><span style="width:${c.status === "ok" ? 100 : 8}%;background:${c.status === "ok" ? "var(--good)" : "var(--warn)"}"></span></div>
+         <span class="w-pct">${c.status === "ok" ? "✓" : "!"}</span></div>
+         <div class="muted small" style="margin:-4px 0 6px 8px">${escapeHtml(c.detail)}</div>`).join("")
+        + `<p class="muted small">${escapeHtml(I18N().t("health_risk", { n: risk }))}</p>`;
+    } catch (e) {
+      el.innerHTML = `<p class="muted small">${escapeHtml(String(e.message || e))}</p>`;
+    }
   }
 
   function renderBrain() {

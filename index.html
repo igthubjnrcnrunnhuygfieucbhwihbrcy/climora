@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https: blob:; connect-src https:; font-src 'self' https:; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>ClimoraWeather — Weer tot 40 dagen vooruit</title>
   <meta name="description" content="ClimoraWeather — AI-gestuurde weervoorspellingen tot 40 dagen vooruit, volledig in eigen beheer. Multi-model forecast, CAELIA lange-termijnanalyse en de AI Captain-leerlus." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%232563eb'/%3E%3Cpath d='M9 19a4 4 0 1 1 .6-7.96A6 6 0 0 1 21 9a5 5 0 0 1 1 9.9z' fill='white'/%3E%3C/svg%3E" />
@@ -180,6 +182,31 @@
           <h2 id="h-models">AI-modellen en versies</h2>
           <div id="models-list"></div>
         <div class="card">
+          <h2 id="h-sources">Weerbronnen</h2>
+          <p class="muted small" id="sources-sub"></p>
+          <div id="sources-list"></div>
+        </div>
+        <div class="card">
+          <h2 id="h-guardian">Cyber Guardian — LLM-beveiliging</h2>
+          <p class="muted small" id="guardian-sub"></p>
+          <div id="guardian-body"></div>
+        </div>
+        <div class="card">
+          <h2 id="h-vault">Kluis — OpenRouter API-key</h2>
+          <p class="muted small" id="vault-sub"></p>
+          <div id="vault-body"></div>
+        </div>
+        <div class="card">
+          <h2 id="h-federate">Collectief brein — federatie</h2>
+          <p class="muted small" id="federate-sub"></p>
+          <div id="federate-body"></div>
+        </div>
+        <div class="card">
+          <h2 id="h-health">Zelfcontrole</h2>
+          <p class="muted small" id="health-sub"></p>
+          <div id="health-body"></div>
+        </div>
+        <div class="card">
           <h2 id="h-air">Luchtkwaliteit</h2>
           <div id="air-content"></div>
         </div>
@@ -215,6 +242,10 @@
   <script src="js/caelia-knowledge.js"></script>
   <script src="js/models.js"></script>
   <script src="js/slm.js"></script>
+  <script src="js/vault.js"></script>
+  <script src="js/health.js"></script>
+  <script src="js/guardian.js"></script>
+  <script src="js/federate.js"></script>
   <script src="js/captain.js"></script>
   <script src="js/caelia.js"></script>
   <script src="js/chart.js"></script>

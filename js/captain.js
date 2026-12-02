@@ -10,8 +10,15 @@
   const KEY_MEMORY = "climora_captainmemory";
   const MAX_AGE_DAYS = 120;
 
-  const DEFAULT_WEIGHTS = { ecmwf_ifs025: 0.30, icon_seamless: 0.25, gfs_seamless: 0.25, metno_seamless: 0.20, metno_api: 0.20 };
-  const MODEL_NAMES = { ecmwf_ifs025: "ECMWF IFS", icon_seamless: "DWD ICON", gfs_seamless: "NOAA GFS", metno_seamless: "MET Norway", metno_api: "MET Norway" };
+  const DEFAULT_WEIGHTS = {
+    ecmwf_ifs025: 0.22, icon_seamless: 0.18, gfs_seamless: 0.16, metno_seamless: 0.12,
+    knmi_seamless: 0.12, meteofrance_seamless: 0.09, ukmo_seamless: 0.06, jma_seamless: 0.05, metno_api: 0.12,
+  };
+  const MODEL_NAMES = {
+    ecmwf_ifs025: "ECMWF IFS", icon_seamless: "DWD ICON", gfs_seamless: "NOAA GFS",
+    metno_seamless: "MET Norway", knmi_seamless: "KNMI HARMONIE", meteofrance_seamless: "Météo-France",
+    ukmo_seamless: "UK Met Office", jma_seamless: "JMA (Japan)", metno_api: "MET Norway",
+  };
 
   function load(key, fallback) {
     try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; }

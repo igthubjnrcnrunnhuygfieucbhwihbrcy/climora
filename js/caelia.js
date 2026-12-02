@@ -758,7 +758,23 @@
 
     const net = new Neural.MLP(SIZES, 2024);
     const key = "caelia_brain_" + Number(lat).toFixed(2) + "_" + Number(lon).toFixed(2);
-    const warm = Neural.loadWeights(net, key);
+    let warm = Neural.loadWeights(net, key);
+    let warmKind = warm ? "lokaal" : null;
+    /* Federatie: geen lokale warm start? Dan de collectieve gewichten van
+       andere apparaten in deze klimaatcel — slimmer (meer kennis) én sneller
+       (8 epochs i.p.v. 25). */
+    let collective = null;
+    if (!warm && window.ClimoraFederate) {
+      try {
+        collective = window.ClimoraFederate.warmFor(lat, lon);
+        if (collective) {
+          net.W = JSON.parse(JSON.stringify(collective.W));
+          net.B = JSON.parse(JSON.stringify(collective.B));
+          warm = true;
+          warmKind = "collectief (" + (collective.devices || 1) + " apparaten)";
+        }
+      } catch { /* federatie mag nooit breken */ }
+    }
     const meta = loadMeta(key);
 
     let stdSum = 0, stdCnt = 0;
@@ -768,7 +784,7 @@
     const forecast = daily.concat(extended).filter(d => d && d.date && d.tmax != null);
 
     Neural.trainInBackground(net, ds, {
-      epochs: warm ? 10 : 25,
+      epochs: warm ? (warmKind === "lokaal" ? 10 : 8) : 25,
       batchSize: 32,
       lr: warm ? 0.008 : 0.02,
       isCancelled: cancelled,
@@ -776,13 +792,14 @@
         phase: "training",
         progress: 0.1 + p * 0.55,
         message: (warm
-          ? "Verder leren (sessie " + ((meta.sessions || 0) + 1) + "): " + ds.inputs.length.toLocaleString("nl-NL") + " patronen"
+          ? (warmKind === "collectief" ? "Collectieve warm start — verder leren: " : "Verder leren (sessie " + ((meta.sessions || 0) + 1) + "): ") + ds.inputs.length.toLocaleString("nl-NL") + " patronen"
           : "Neuraal netwerk traint van nul: " + ds.inputs.length.toLocaleString("nl-NL") + " patronen") +
           ", fout " + (loss != null ? (loss * avgStd).toFixed(2) + "°C" : "..."),
       }),
       onDone: () => {
         if (cancelled()) return;
         Neural.saveWeights(net, key);
+        try { if (window.ClimoraFederate) window.ClimoraFederate.donate(lat, lon, net, 1); } catch { /* negeer */ }
 
         let sq = 0, cnt = 0;
         const step = Math.max(1, Math.floor(ds.inputs.length / 150));
@@ -816,6 +833,7 @@
           weights: countWeights(SIZES),
           patterns: ds.inputs.length,
           rmseC,
+          warmKind,
           warmStart: warm,
           sessions: (meta.sessions || 0) + 1,
           lastTrained: new Date().toISOString(),

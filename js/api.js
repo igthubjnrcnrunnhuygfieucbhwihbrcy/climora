@@ -14,16 +14,35 @@
 
   /* ── Geografie ─────────────────────────────────────── */
   async function geocodeSearch(query, count) {
+    /* Bron 1: Open-Meteo geocoding; bron 2 (fallback): OpenStreetMap Nominatim */
     const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=${count || 6}&language=nl&format=json`;
-    const data = await jfetch(url);
-    return (data.results || []).map(r => ({
-      name: r.name,
-      country: r.country,
-      countryCode: r.country_code,
-      admin1: r.admin1 || "",
-      lat: r.latitude,
-      lon: r.longitude,
-    }));
+    let results = [];
+    try {
+      const data = await jfetch(url);
+      results = (data.results || []).map(r => ({
+        name: r.name,
+        country: r.country,
+        countryCode: r.country_code,
+        admin1: r.admin1 || "",
+        lat: r.latitude,
+        lon: r.longitude,
+      }));
+    } catch { results = []; }
+    if (results.length) return results;
+    try {
+      const n = await jfetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=${count || 6}&accept-language=nl&q=${encodeURIComponent(query)}`);
+      return (n || []).map(r => {
+        const parts = String(r.display_name || "").split(",");
+        return {
+          name: r.name || parts[0] || query,
+          country: (parts[parts.length - 1] || "").trim(),
+          countryCode: "",
+          admin1: (parts[parts.length - 2] || "").trim(),
+          lat: parseFloat(r.lat),
+          lon: parseFloat(r.lon),
+        };
+      });
+    } catch { return []; }
   }
 
   async function reverseGeocode(lat, lon) {
@@ -57,11 +76,16 @@
   }
 
   /* ── Open-Meteo multi-model forecast (dag 1–16) ────── */
+  /* 8 nationale/globale modellen via Open-Meteo + MET Norway API = 9 bronnen */
   const OM_MODELS = [
-    { id: "ecmwf_ifs025", name: "ECMWF IFS", weight: 0.30 },
-    { id: "icon_seamless", name: "DWD ICON", weight: 0.25 },
-    { id: "gfs_seamless", name: "NOAA GFS", weight: 0.25 },
-    { id: "metno_seamless", name: "MET Norway", weight: 0.20 },
+    { id: "ecmwf_ifs025", name: "ECMWF IFS", weight: 0.22 },
+    { id: "icon_seamless", name: "DWD ICON", weight: 0.18 },
+    { id: "gfs_seamless", name: "NOAA GFS", weight: 0.16 },
+    { id: "metno_seamless", name: "MET Norway", weight: 0.12 },
+    { id: "knmi_seamless", name: "KNMI HARMONIE", weight: 0.12 },
+    { id: "meteofrance_seamless", name: "Météo-France", weight: 0.09 },
+    { id: "ukmo_seamless", name: "UK Met Office", weight: 0.06 },
+    { id: "jma_seamless", name: "JMA (Japan)", weight: 0.05 },
   ];
 
   const DAILY_VARS = "weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant,pressure_msl_mean,sunrise,sunset";

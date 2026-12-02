@@ -62,6 +62,10 @@ Open-Meteo (4 modellen) + MET Norway ──► gewogen combinatie ──► dag 
 | [js/caelia.js](js/caelia.js) | CAELIA — dag 17–40 |
 | [js/main.js](js/main.js) | Orchestratie en weergave |
 
+## Veiligheid en collectief leren
+
+De **[Kluis](docs/BEHEER.md)** bewaart je OpenRouter-sleutel versleuteld in je eigen browser (AES-GCM). De **Cyber Guardian** gebruikt die sleutel voor automatische cybersecurity- en gezondheidscontroles, en de **Federatie** laat apparaten (opt-in) anoniem modelkennis delen — hoe meer apparaten online, hoe slimmer en sneller CAELIA wordt. Alles wat beveiliging raakt landt altijd eerst als review-bestand of concept-PR: er wordt nooit automatisch gepusht. Zie [docs/BEHEER.md](docs/BEHEER.md).
+
 ## Eigen domein (climora.nl, nl.climora.com, …)
 
 De site kan gratis via GitHub Pages, en elk eigen domein of taalsubdomein koppel je met een paar DNS-records — inclusief automatische taal per subdomein (`nl.` Nederlands, `de.` Duits, `en.` Engels). Volledige uitleg: **[docs/DOMEIN.md](docs/DOMEIN.md)**. Voor zelf hosten met automatische HTTPS staat er een kant-en-klaar [`Caddyfile.example`](Caddyfile.example) bij.

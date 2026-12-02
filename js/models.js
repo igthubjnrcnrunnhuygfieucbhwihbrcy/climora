@@ -13,11 +13,11 @@
 
   const PHYSICAL = [
     {
-      name: "Open-Meteo multi-model", sub: "gewogen combinatie", status: "active",
+      name: "Open-Meteo multi-model", sub: "8 modellen \u00b7 gewogen combinatie \u00b7 ECMWF/DWD/NOAA/MET/KNMI/M\u00e9t\u00e9o-France/UKMO/JMA", status: "active",
       desc: {
-        nl: "Combineert vier fysieke weermodellen dagelijks tot één ensemble (dag 1–16), gewichten worden bijgesteld op basis van geverifieerde voorspellingen.",
-        en: "Daily weighted combination of four physical weather models into one ensemble (day 1–16); weights adapt from verified predictions.",
-        de: "T\u00e4gliche gewichtete Kombination von vier physikalischen Modellen zu einem Ensemble (Tag 1\u201316); Gewichte lernen aus \u00fcberpr\u00fcften Vorhersagen.",
+        nl: "Combineert ACHT fysieke weermodellen dagelijks tot één ensemble (dag 1–16), gewichten worden bijgesteld op basis van geverifieerde voorspellingen.",
+        en: "Daily weighted combination of EIGHT physical weather models into one ensemble (day 1–16); weights adapt from verified predictions.",
+        de: "T\u00e4gliche gewichtete Kombination von ACHT physikalischen Modellen zu einem Ensemble (Tag 1\u201316); Gewichte lernen aus \u00fcberpr\u00fcften Vorhersagen.",
       },
     },
     {
@@ -105,6 +105,41 @@
     },
   ];
 
+  const SECURITY = [
+    {
+      name: "Cyber Guardian", sub: "v1 \u00b7 LLM-beveiligingsagent via OpenRouter", status: "active",
+      desc: {
+        nl: "Analyseert via de kluis-sleutel de staat van de site (CSP, key-lekken, opslag, bronnen) en geeft risicoscore, bevindingen en aanbevelingen. Levert review-bestanden \u2014 niets wordt automatisch gepusht.",
+        en: "Uses the vault key to analyse site state (CSP, key leaks, storage, sources) and returns a risk score, findings and recommendations. Emits review files \u2014 nothing is ever pushed automatically.",
+        de: "Analysiert \u00fcber den Vault-Schl\u00fcssel den Zustand der Website (CSP, Schl\u00fcssellecks, Speicher, Quellen) und liefert Risikoscore, Befunde und Empfehlungen. Erzeugt Review-Dateien \u2014 nichts wird automatisch gepusht.",
+      },
+    },
+    {
+      name: "Kluis (Vault)", sub: "v1 \u00b7 AES-GCM \u00b7 PBKDF2 250k \u00b7 WebCrypto", status: "active",
+      desc: {
+        nl: "Bewaart de OpenRouter-sleutel versleuteld in de browser (AES-GCM met wachtzin-afgeleide sleutel). De sleutel staat nooit in de code of het repo.",
+        en: "Stores the OpenRouter key encrypted in the browser (AES-GCM with passphrase-derived key). The key never appears in code or the repo.",
+        de: "Speichert den OpenRouter-Schl\u00fcssel verschl\u00fcsselt im Browser (AES-GCM mit Passphrase-Schl\u00fcssel). Der Schl\u00fcssel steht nie im Code oder Repo.",
+      },
+    },
+    {
+      name: "Zelfcontrole (Health)", sub: "v1 \u00b7 technische telemetrie zonder PII", status: "active",
+      desc: {
+        nl: "Controleert modules, CSP, HTTPS, geheime sleutels in de DOM, localStorage-integriteit en bereikbaarheid van API's; berekent een risicoscore 0\u201310.",
+        en: "Checks modules, CSP, HTTPS, secret keys in the DOM, localStorage integrity and API reachability; computes a risk score 0\u201310.",
+        de: "Pr\u00fcft Module, CSP, HTTPS, geheime Schl\u00fcssel im DOM, localStorage-Integrit\u00e4t und API-Erreichbarkeit; berechnet Risikoscore 0\u201310.",
+      },
+    },
+    {
+      name: "Federatie \u2014 collectief brein", sub: "v1 \u00b7 0,5\u00b0 grid \u00b7 opt-in \u00b7 review-first", status: "active",
+      desc: {
+        nl: "Apparaten doneren (opt-in) gemiddelde correcties per cel; meer apparaten online = slimmer en sneller. De gedeelde snapshot landt alleen via een nagekeken PR in het repo.",
+        en: "Devices opt in to donate per-cell average corrections; more devices online means smarter and faster. The shared snapshot only lands in the repo via a reviewed PR.",
+        de: "Gerichte spendieren (Opt-in) Zell-Mittelwerte; mehr Ger\u00e4te online hei\u00dft schlauer und schneller. Der gemeinsame Snapshot landet nur \u00fcber einen gepr\u00fcften PR im Repo.",
+      },
+    },
+  ];
+
   const LEARNING = [
     {
       name: "Model Learning Engine", sub: "v1 — bias + MAE per lead-time-bucket", status: "active",
@@ -181,6 +216,7 @@
     let html = `<h3 class="small muted" style="margin:14px 0 4px">${escape(t("sect_weather"))}</h3>` + PHYSICAL.map(dl).join("");
     html += `<h3 class="small muted" style="margin:14px 0 4px">${escape(t("sect_ai"))}</h3>` + LOCAL_AI.map(dl).join("");
     html += `<h3 class="small muted" style="margin:14px 0 4px">${escape(t("sect_learn"))}</h3>` + LEARNING.map(dl).join("");
+    html += `<h3 class="small muted" style="margin:14px 0 4px">${escape(t("sect_security"))}</h3>` + SECURITY.map(dl).join("");
     html += `<h3 class="small muted" style="margin:14px 0 4px">${escape(t("sect_llm"))}</h3>
       <div class="model-row">
         <div class="m-head"><span class="m-name">${escape(LLM.name)}</span>${badge(LLM.status, t)}</div>
@@ -193,5 +229,5 @@
     return html;
   }
 
-  window.ClimoraModels = { render, PHYSICAL, LOCAL_AI, LEARNING, LLM, INDICES };
+  window.ClimoraModels = { render, PHYSICAL, LOCAL_AI, LEARNING, SECURITY, LLM, INDICES };
 })();

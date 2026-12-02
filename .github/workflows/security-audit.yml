@@ -1,0 +1,77 @@
+name: security-audit
+
+# Cybersecurity-audit die ALTIJD via een pull request werkt — nooit direct
+# pushen naar main. Zo kan de beheerder (of de Guardian-output) eerst
+# nagekeken worden voordat iets samengevoegd wordt.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # elke maandag 06:00 UTC
+  workflow_dispatch: {}
+  pull_request: {}
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax-controle alle JS
+        run: |
+          fail=0
+          for f in js/*.js; do
+            node --check "$f" || { echo "SYNTAXFOUT: $f"; fail=1; }
+          done
+          exit $fail
+
+      - name: Key-lekscan (OpenRouter/AWS/Google/GitHub patronen)
+        run: |
+          if grep -rInE "sk-or-v1-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}" \
+             --exclude-dir=.git . ; then
+            echo "::error::Mogelijke API-key in de repo gevonden!"
+            exit 1
+          else
+            echo "Geen key-leaks gevonden."
+          fi
+
+      - name: Lokaal-rapportagebestand controleren
+        run: |
+          # data/collective-brain.json is beheerder-gecurateerd; valideer JSON
+          if [ -f data/collective-brain.json ]; then
+            node -e "JSON.parse(require('fs').readFileSync('data/collective-brain.json','utf8')); console.log('collective-brain.json: geldig JSON')"
+          else
+            echo "Nog geen collectieve snapshot (optioneel bestand)."
+          fi
+
+      - name: Aanbevelings-PR (alleen rapporteren, geen auto-fix-push)
+        if: github.event_name == 'schedule'
+        run: |
+          # De Guardian generateert zijn patches aan de clientzijde; deze
+          # workflow houdt de pijplijn veilig. Zodra de beheerder een
+          # security-rapport als bestand in security/ zet, wordt hier een
+          # PR van gemaakt die nagekeken moet worden.
+          git config user.name "climora-security-bot"
+          git config user.email "actions@users.noreply.github.com"
+          BR="security/audit-$(date +%Y%m%d)"
+          if ls security/*.md >/dev/null 2>&1; then
+            git checkout -b "$BR"
+            git add security/
+            git commit -m "security: auditrapporten klaar voor review (NIET automatisch gemerged)" || exit 0
+            git push origin "$BR"
+            gh pr create --fill --draft --base main --head "$BR" \
+              --title "security: wekelijkse audit — review vereist" \
+              --body "Automatische security-audit. **Dit moet handmatig nagekeken worden** voordat merging plaatsvindt." \
+              || echo "PR bestond al"
+          else
+            echo "Geen security-rapporten in security/ — niets te melden."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
