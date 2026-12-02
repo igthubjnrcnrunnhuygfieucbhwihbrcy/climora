@@ -62,9 +62,13 @@ Open-Meteo (4 modellen) + MET Norway ──► gewogen combinatie ──► dag 
 | [js/caelia.js](js/caelia.js) | CAELIA — dag 17–40 |
 | [js/main.js](js/main.js) | Orchestratie en weergave |
 
-## Veiligheid en collectief leren
+## Veiligheid en collectief leren (automatisch, zonder instellingen)
 
-De **[Kluis](docs/BEHEER.md)** bewaart je OpenRouter-sleutel versleuteld in je eigen browser (AES-GCM). De **Cyber Guardian** gebruikt die sleutel voor automatische cybersecurity- en gezondheidscontroles, en de **Federatie** laat apparaten (opt-in) anoniem modelkennis delen — hoe meer apparaten online, hoe slimmer en sneller CAELIA wordt. Alles wat beveiliging raakt landt altijd eerst als review-bestand of concept-PR: er wordt nooit automatisch gepusht. Zie [docs/BEHEER.md](docs/BEHEER.md).
+De site werkt voor bezoekers volledig zonder sleutels of knoppen — net als Buienradar. De beveiliging draait op de achtergrond:
+
+- **Wekelijkse security-audit** (GitHub Actions): scant op gelekte sleutels, controleert de JS en het collectieve breinbestand, en opent hooguit een concept-PR — er wordt **nooit** automatisch gepusht.
+- **Collectief brein**: toestellen kunnen (opt-in) anonieme modelcorrecties delen per gebied; de gedeelde snapshot `data/collective-brain.json` wordt alleen bijgewerkt via een nagekeken PR. Hoe meer apparaten, hoe slimmer en sneller CAELIA.
+- De beheermodules (kluis, Guardian, zelfcontrole) staan in `js/` en worden beschreven in [docs/BEHEER.md](docs/BEHEER.md); ze zitten bewust niet meer in de zichtbare navigatie.
 
 ## Eigen domein (climora.nl, nl.climora.com, …)
 

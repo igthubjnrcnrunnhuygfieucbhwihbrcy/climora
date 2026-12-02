@@ -1,3 +1,9 @@
+> **Let op:** de Beheer-pagina is uit de zichtbare navigatie gehaald — bezoekers
+> zien alleen het weer, net als op Buienradar. De beveiliging draait automatisch
+> via de wekelijkse security-audit (GitHub Actions). De modules uit deze gids
+> (`js/vault.js`, `js/guardian.js`, `js/health.js`, `js/federate.js`) blijven in
+> het repo beschikbaar en kunnen via `<script>`-tags + kaarten weer activerend.
+
 # Beheer — Kluis, Cyber Guardian, Zelfcontrole en Federatie
 
 Deze gids hoort bij de kaarten op de pagina **Beheer**. Alles hier draait om één

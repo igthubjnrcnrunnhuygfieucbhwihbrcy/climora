@@ -1,83 +1,147 @@
-/* ClimoraWeather — SVG-weericonen (LiveSkyIcon-stijl, geen dependency). */
+/* ClimoraWeather — Weericonen v2: eigen, eigentijdse SVG-set.
+ * Zachte vormen, kleurverlopen en subtiele animatie — geen dependency.
+ * API: ClimoraIcons.svg(wmoCode, isDay) → inline <svg> (viewBox 64). */
 (function () {
   "use strict";
 
-  const C = {
-    sun: "#f59e0b", sunCore: "#fbbf24",
-    moon: "#cbd5e1",
-    cloud: "#94a3b8", cloudDark: "#64748b",
-    rain: "#38bdf8", snow: "#e0f2fe",
-    bolt: "#facc15", fog: "#a8b3c4",
+  let uid = 0;
+
+  /* Kleuren */
+  const K = {
+    sunA: "#fcd34d", sunB: "#f59e0b", sunGlow: "rgba(245,158,11,0.35)",
+    moonA: "#f1f5f9", moonB: "#cbd5e1",
+    cloudA: "#ffffff", cloudB: "#cbd5e1", cloudDarkA: "#e2e8f0", cloudDarkB: "#94a3b8",
+    rain: "#3b82f6", rainDeep: "#2563eb", snow: "#bae6fd",
+    bolt: "#fde047", boltEdge: "#f59e0b", fog: "#94a3b8",
   };
 
-  function sun(cx, cy, r) {
-    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${C.sunCore}"/>` +
-      [0, 45, 90, 135, 180, 225, 270, 315].map(a => {
-        const rad = a * Math.PI / 180;
-        const x1 = cx + Math.cos(rad) * (r + 3), y1 = cy + Math.sin(rad) * (r + 3);
-        const x2 = cx + Math.cos(rad) * (r + 7), y2 = cy + Math.sin(rad) * (r + 7);
-        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C.sun}" stroke-width="2" stroke-linecap="round"/>`;
-      }).join("");
+  function defs(id) {
+    return `<defs>
+      <linearGradient id="sun${id}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="${K.sunA}"/><stop offset="1" stop-color="${K.sunB}"/>
+      </linearGradient>
+      <linearGradient id="moon${id}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="${K.moonA}"/><stop offset="1" stop-color="${K.moonB}"/>
+      </linearGradient>
+      <linearGradient id="cl${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${K.cloudA}"/><stop offset="1" stop-color="${K.cloudB}"/>
+      </linearGradient>
+      <linearGradient id="cld${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${K.cloudDarkA}"/><stop offset="1" stop-color="${K.cloudDarkB}"/>
+      </linearGradient>
+      <radialGradient id="glow${id}">
+        <stop offset="0" stop-color="${K.sunGlow}"/><stop offset="1" stop-color="rgba(245,158,11,0)"/>
+      </radialGradient>
+    </defs>`;
   }
 
-  function moon(cx, cy, r) {
-    return `<path d="M ${cx + r * 0.4} ${cy - r} a ${r} ${r} 0 1 0 ${r * 0.6} ${r * 1.7} a ${r * 0.85} ${r * 0.85} 0 1 1 ${-r * 0.6} ${-r * 1.7}z" fill="${C.moon}"/>`;
-  }
-
-  function cloud(cx, cy, s, fill) {
-    return `<g transform="translate(${cx} ${cy}) scale(${s})">` +
-      `<path d="M -16 6 a 8 8 0 0 1 1.2 -15.9 A 10 10 0 0 1 4 -13.5 A 8.5 8.5 0 0 1 14 6 z" fill="${fill}"/></g>`;
-  }
-
-  function drops(cx, cy, n, color) {
-    let out = "";
-    for (let i = 0; i < n; i++) {
-      const x = cx - 8 + i * 8;
-      out += `<line x1="${x}" y1="${cy}" x2="${x - 2}" y2="${cy + 7}" stroke="${color}" stroke-width="2.4" stroke-linecap="round"><animate attributeName="opacity" values="1;0.25;1" dur="1.1s" begin="${i * 0.18}s" repeatCount="indefinite"/></line>`;
+  /* Zon met gloed + ronde stralen */
+  function sun(id, cx, cy, r) {
+    const rays = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i * 45) * Math.PI / 180;
+      const x1 = cx + Math.cos(a) * (r + 5), y1 = cy + Math.sin(a) * (r + 5);
+      const x2 = cx + Math.cos(a) * (r + 10), y2 = cy + Math.sin(a) * (r + 10);
+      rays.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="url(#sun${id})" stroke-width="3.4" stroke-linecap="round"><animate attributeName="opacity" values="1;0.55;1" dur="3.2s" begin="${(i * 0.2).toFixed(1)}s" repeatCount="indefinite"/></line>`);
     }
-    return out;
+    return `<circle cx="${cx}" cy="${cy}" r="${(r + 12).toFixed(1)}" fill="url(#glow${id})"/>` +
+      rays.join("") +
+      `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#sun${id})"/>` +
+      `<circle cx="${cx - r * 0.3}" cy="${cy - r * 0.3}" r="${r * 0.35}" fill="rgba(255,255,255,0.45)"/>`;
   }
 
+  /* Maan met sterretjes */
+  function moon(id, cx, cy, r) {
+    return `<circle cx="${cx}" cy="${cy}" r="${(r + 10).toFixed(1)}" fill="rgba(148,163,184,0.18)"/>` +
+      `<path d="M ${cx + r * 0.35} ${cy - r} a ${r} ${r} 0 1 0 ${r * 0.55} ${r * 1.65} a ${r * 0.82} ${r * 0.82} 0 1 1 ${-r * 0.55} ${-r * 1.65}z" fill="url(#moon${id})"/>` +
+      `<circle cx="${cx + r + 7}" cy="${cy - r - 3}" r="1.6" fill="${K.moonA}" opacity="0.9"><animate attributeName="opacity" values="0.9;0.3;0.9" dur="2.6s" repeatCount="indefinite"/></circle>` +
+      `<circle cx="${cx + r + 12}" cy="${cy - r + 5}" r="1.1" fill="${K.moonA}" opacity="0.7"><animate attributeName="opacity" values="0.3;0.9;0.3" dur="3.4s" repeatCount="indefinite"/></circle>`;
+  }
+
+  /* Wolk: zachte tweedelige vorm */
+  function cloud(id, cx, cy, s, dark) {
+    const g = dark ? `cld${id}` : `cl${id}`;
+    return `<g transform="translate(${cx} ${cy}) scale(${s})">
+      <ellipse cx="-7" cy="2" rx="13" ry="10" fill="url(#${g})"/>
+      <circle cx="3" cy="-6" r="11" fill="url(#${g})"/>
+      <ellipse cx="12" cy="3" rx="11" ry="8.5" fill="url(#${g})"/>
+      <rect x="-18" y="0" width="38" height="11" rx="5.5" fill="url(#${g})"/>
+    </g>`;
+  }
+
+  /* Druppels (schuin, afgerond) */
+  function drops(cx, cy, n, opts) {
+    opts = opts || {};
+    const color = opts.color || K.rain, w = opts.w || 3.2, len = opts.len || 9, spread = opts.spread || 11;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const x = cx - ((n - 1) * spread) / 2 + i * spread;
+      out.push(`<g transform="translate(${x} ${cy}) rotate(12)"><line x1="0" y1="0" x2="0" y2="${len}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"><animate attributeName="opacity" values="1;0.25;1" dur="1.15s" begin="${(i * 0.16).toFixed(2)}s" repeatCount="indefinite"/></line></g>`);
+    }
+    return out.join("");
+  }
+
+  /* Vlokken */
   function flakes(cx, cy, n) {
-    let out = "";
+    const out = [];
     for (let i = 0; i < n; i++) {
-      const x = cx - 8 + i * 8;
-      out += `<circle cx="${x}" cy="${cy + 4}" r="2" fill="${C.snow}"><animate attributeName="cy" values="${cy};${cy + 8};${cy}" dur="1.6s" begin="${i * 0.25}s" repeatCount="indefinite"/></circle>`;
+      const x = cx - ((n - 1) * 11) / 2 + i * 11;
+      out.push(`<circle cx="${x}" cy="${cy}" r="2.6" fill="${K.snow}" stroke="#7dd3fc" stroke-width="0.8"><animate attributeName="cy" values="${cy};${cy + 7};${cy}" dur="1.9s" begin="${(i * 0.28).toFixed(2)}s" repeatCount="indefinite"/></circle>`);
     }
-    return out;
+    return out.join("");
   }
 
-  /* WMO-code → icoon */
+  /* Bliksemschicht */
+  function bolt(cx, cy, s) {
+    return `<g transform="translate(${cx} ${cy}) scale(${s})"><animate attributeName="opacity" values="1;0.5;1" dur="2.4s" repeatCount="indefinite"/>
+      <path d="M 2 -8 L -5 4 L -0.5 4 L -3 12 L 6 0 L 1 0 Z" fill="${K.bolt}" stroke="${K.boltEdge}" stroke-width="1" stroke-linejoin="round"/></g>`;
+  }
+
+  /* Nevellijnen (mist) */
+  function fog(cx, cy) {
+    return `<g stroke="${K.fog}" stroke-width="3.2" stroke-linecap="round">
+      <line x1="${cx - 16}" y1="${cy}" x2="${cx + 14}" y2="${cy}" opacity="0.75"><animate attributeName="x1" values="${cx - 16};${cx - 12};${cx - 16}" dur="3.4s" repeatCount="indefinite"/></line>
+      <line x1="${cx - 12}" y1="${cy + 7}" x2="${cx + 18}" y2="${cy + 7}" opacity="0.55"><animate attributeName="x2" values="${cx + 18};${cx + 13};${cx + 18}" dur="4s" repeatCount="indefinite"/></line>
+      <line x1="${cx - 14}" y1="${cy + 14}" x2="${cx + 10}" y2="${cy + 14}" opacity="0.4"/></g>`;
+  }
+
+  /* WMO-code → icoon-compositie */
   function svg(code, isDay) {
     isDay = isDay !== false;
-    const body = [];
-    switch (true) {
-      case code === 0:
-        body.push(isDay ? sun(16, 15, 8) : moon(16, 15, 8)); break;
-      case code === 1:
-        body.push(isDay ? sun(12, 11, 7) : moon(12, 11, 7), cloud(21, 19, 1.0, C.cloud)); break;
-      case code === 2:
-        body.push(isDay ? sun(10, 9, 6) : moon(10, 9, 6), cloud(21, 18, 1.15, C.cloud)); break;
-      case code === 3:
-        body.push(cloud(16, 15, 1.35, C.cloudDark)); break;
-      case code === 45 || code === 48:
-        body.push(cloud(16, 14, 1.25, C.fog), `<line x1="6" y1="24" x2="26" y2="24" stroke="${C.fog}" stroke-width="2" stroke-linecap="round" opacity="0.7"/><line x1="9" y1="28" x2="23" y2="28" stroke="${C.fog}" stroke-width="2" stroke-linecap="round" opacity="0.5"/>`); break;
-      case code >= 51 && code <= 57:
-        body.push(cloud(16, 12, 1.2, C.cloud), drops(16, 21, 3, C.rain)); break;
-      case code >= 61 && code <= 67:
-        body.push(cloud(16, 12, 1.25, C.cloudDark), drops(16, 21, 3, C.rain)); break;
-      case code >= 71 && code <= 77:
-        body.push(cloud(16, 12, 1.25, C.cloud), flakes(16, 21, 3)); break;
-      case code >= 80 && code <= 82:
-        body.push(sun(9, 8, 5), cloud(19, 15, 1.15, C.cloudDark), drops(19, 23, 2, C.rain)); break;
-      case code === 85 || code === 86:
-        body.push(cloud(16, 12, 1.25, C.cloud), flakes(16, 21, 3)); break;
-      case code >= 95:
-        body.push(cloud(16, 11, 1.25, C.cloudDark), `<path d="M 17 18 l -4 7 h 4 l -2 6 l 7 -9 h -4 l 3 -4 z" fill="${C.bolt}"/>`, drops(10, 21, 1, C.rain)); break;
-      default:
-        body.push(cloud(16, 15, 1.2, C.cloud));
+    code = (typeof code === "number" && !isNaN(code)) ? code : 3;
+    const id = ++uid;
+    const b = [];
+    const dayOrb = (cx, cy, r) => (isDay ? sun(id, cx, cy, r) : moon(id, cx, cy, r));
+
+    if (code === 0) {
+      b.push(dayOrb(32, 30, 13));
+    } else if (code === 1) {
+      b.push(dayOrb(22, 20, 11), cloud(id, 42, 40, 0.85, false));
+    } else if (code === 2) {
+      b.push(dayOrb(18, 17, 10), cloud(id, 40, 38, 1.0, false));
+    } else if (code === 3) {
+      b.push(cloud(id, 32, 26, 1.25, false), cloud(id, 26, 38, 1.0, true));
+    } else if (code === 45 || code === 48) {
+      b.push(cloud(id, 32, 22, 1.1, true), fog(32, 44));
+    } else if (code >= 51 && code <= 57) {
+      b.push(cloud(id, 32, 22, 1.15, false), drops(32, 40, 3, { w: 2.6, len: 7 }));
+    } else if (code === 61 || code === 63) {
+      b.push(cloud(id, 32, 22, 1.2, false), drops(32, 40, 3));
+    } else if (code >= 64 && code <= 67) {
+      b.push(cloud(id, 32, 22, 1.25, true), drops(32, 40, 4, { color: K.rainDeep, w: 3.6, len: 11 }));
+    } else if (code >= 71 && code <= 77) {
+      b.push(cloud(id, 32, 22, 1.2, false), flakes(32, 42, 3));
+    } else if (code >= 80 && code <= 82) {
+      b.push(dayOrb(16, 14, 8), cloud(id, 38, 26, 1.1, true), drops(38, 42, 3, { w: 3.4, len: 10 }));
+    } else if (code === 85 || code === 86) {
+      b.push(cloud(id, 32, 22, 1.2, false), flakes(32, 42, 4));
+    } else if (code >= 95) {
+      b.push(cloud(id, 32, 20, 1.25, true), bolt(34, 40, 1.25), drops(18, 38, 2, { w: 2.8, len: 8 }));
+    } else {
+      b.push(cloud(id, 32, 28, 1.2, false));
     }
-    return `<svg viewBox="0 0 32 34" xmlns="http://www.w3.org/2000/svg">${body.join("")}</svg>`;
+
+    return `<svg viewBox="0 0 64 60" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">${defs(id)}${b.join("")}</svg>`;
   }
 
   window.ClimoraIcons = { svg };

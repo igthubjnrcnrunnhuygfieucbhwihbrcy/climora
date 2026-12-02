@@ -32,11 +32,9 @@
           </div>
         </div>
         <nav class="nav-tabs" id="nav-tabs">
-          <button class="nav-tab active" data-page="home" id="tab-home">Home (Publiek)</button>
-          <button class="nav-tab" data-page="days40" id="tab-days40">40-Dagen Verwachting</button>
+          <button class="nav-tab active" data-page="home" id="tab-home">Vandaag</button>
+          <button class="nav-tab" data-page="days40" id="tab-days40">40 dagen</button>
           <button class="nav-tab" data-page="radar" id="tab-radar">Regenradar</button>
-          <button class="nav-tab" data-page="maker" id="tab-maker">Maker Dashboard</button>
-          <button class="nav-tab" data-page="about" id="tab-about">Over Climora</button>
         </nav>
         <div class="topbar-right">
           <span class="live-clock" id="live-clock">Live: —</span>
@@ -119,6 +117,12 @@
             <div class="week-strip" id="week-strip"></div>
           </div>
         </div>
+
+        <div class="card air-card">
+          <h2 id="h-air">Luchtkwaliteit</h2>
+          <p class="muted small" id="air-sub"></p>
+          <div id="air-content"></div>
+        </div>
       </section>
 
       <!-- ── PAGINA: 40-Dagen Verwachting ─────────────── -->
@@ -163,62 +167,6 @@
         </div>
       </section>
 
-      <!-- ── PAGINA: Maker Dashboard ──────────────────── -->
-      <section id="page-maker" class="page hidden">
-        <div class="card">
-          <h2 id="h-captain">AI Captain — geleerde modelgewichten</h2>
-          <div id="captain-weights"></div>
-          <div id="captain-insights"></div>
-          <div id="bandit-q" class="hidden"></div>
-          <div id="device-ai" class="hidden" style="margin-top:14px"></div>
-        </div>
-        <div class="card">
-          <h2 id="h-caelia">CAELIA-brein</h2>
-          <div id="caelia-detail"></div>
-          <p id="brain-status" class="muted small hidden"></p>
-          <div id="brain-report" class="hidden"></div>
-        </div>
-        <div class="card">
-          <h2 id="h-models">AI-modellen en versies</h2>
-          <div id="models-list"></div>
-        <div class="card">
-          <h2 id="h-sources">Weerbronnen</h2>
-          <p class="muted small" id="sources-sub"></p>
-          <div id="sources-list"></div>
-        </div>
-        <div class="card">
-          <h2 id="h-guardian">Cyber Guardian — LLM-beveiliging</h2>
-          <p class="muted small" id="guardian-sub"></p>
-          <div id="guardian-body"></div>
-        </div>
-        <div class="card">
-          <h2 id="h-vault">Kluis — OpenRouter API-key</h2>
-          <p class="muted small" id="vault-sub"></p>
-          <div id="vault-body"></div>
-        </div>
-        <div class="card">
-          <h2 id="h-federate">Collectief brein — federatie</h2>
-          <p class="muted small" id="federate-sub"></p>
-          <div id="federate-body"></div>
-        </div>
-        <div class="card">
-          <h2 id="h-health">Zelfcontrole</h2>
-          <p class="muted small" id="health-sub"></p>
-          <div id="health-body"></div>
-        </div>
-        <div class="card">
-          <h2 id="h-air">Luchtkwaliteit</h2>
-          <div id="air-content"></div>
-        </div>
-      </section>
-
-      <!-- ── PAGINA: Over Climora ─────────────────────── -->
-      <section id="page-about" class="page hidden">
-        <div class="card">
-          <h2 id="h-about">Over Climora</h2>
-          <p id="about-text"></p>
-        </div>
-      </section>
     </main>
 
     <footer class="footer">
@@ -240,11 +188,7 @@
   <script src="js/api.js"></script>
   <script src="js/neuralnet.js"></script>
   <script src="js/caelia-knowledge.js"></script>
-  <script src="js/models.js"></script>
   <script src="js/slm.js"></script>
-  <script src="js/vault.js"></script>
-  <script src="js/health.js"></script>
-  <script src="js/guardian.js"></script>
   <script src="js/federate.js"></script>
   <script src="js/captain.js"></script>
   <script src="js/caelia.js"></script>
