@@ -56,6 +56,42 @@
     }
   }
 
+  /* ═══ 1b. Reinforcement Learning: epsilon-greedy bandit ═════
+   Leert per weermodel een Q-waarde (hoe sterk het model mag bijstellen).
+   reward = -genormaliseerde fout. alpha = 0,15, epsilon = 0,05. */
+  const ALPHA_Q = 0.15, EPSILON = 0.05;
+
+  function qKey(locKey) { return `climora_q_${locKey}`; }
+
+  function updateQ(locKey, model, v, err) {
+    const q = load(qKey(locKey), {});
+    const k = `${model}|${v}`;
+    const e = q[k] || { q: 0, n: 0 };
+    const reward = -Math.max(-1, Math.min(1, err / 5));
+    e.q += ALPHA_Q * (reward - e.q);
+    e.n += 1;
+    q[k] = e;
+    save(qKey(locKey), q);
+  }
+
+  function getQ(locKey) {
+    const q = load(qKey(locKey), {});
+    const grouped = {};
+    for (const k of Object.keys(q)) {
+      const [model, v] = k.split("|");
+      (grouped[model] = grouped[model] || []).push({ v, q: Math.round(q[k].q * 1000) / 1000, n: q[k].n });
+    }
+    const out = {};
+    for (const m of Object.keys(grouped)) {
+      out[m] = {
+        entries: grouped[m],
+        avg: grouped[m].reduce((s, x) => s + x.q, 0) / grouped[m].length,
+        n: grouped[m].reduce((s, x) => s + x.n, 0),
+      };
+    }
+    return out;
+  }
+
   /* ── 2. Verifiëren tegen waarnemingen ──────────────── */
   async function verifyAndLearn(locKey, lat, lon) {
     const track = load(KEY_TRACK, {});
@@ -91,6 +127,8 @@
       const err = e.value - a[e.v];
       e.verified = true;
       verified++;
+      try { updateQ(locKey, e.model, e.v, err); } catch { /* bandit mag nooit breken */ }
+      try { addDeviceSample(locKey, e.date, e.model, e.v, err); } catch { /* device samples nooit breken */ }
 
       const bucket = e.lead <= 3 ? "1-3" : e.lead <= 7 ? "4-7" : "8-16";
       const memKey = `${e.model}|${e.v}|${bucket}`;
@@ -100,6 +138,10 @@
     }
     save(KEY_TRACK, track);
     save(KEY_MEMORY, memory);
+    /* Device AI trainen zodra er genoeg geverifieerde samples zijn */
+    if (verified > 0) {
+      try { setTimeout(() => { try { trainDeviceAI(locKey); } catch { /* negeer */ } }, 500); } catch { /* negeer */ }
+    }
     return verified;
   }
 
@@ -120,7 +162,7 @@
   }
 
   /* ── 4. Dynamische gewichten (70/30-blend) ─────────── */
-  function computeWeights() {
+  function computeWeights(locKey) {
     const memory = load(KEY_MEMORY, {});
     const rmse = {};
     for (const model of Object.keys(DEFAULT_WEIGHTS)) {
@@ -148,6 +190,14 @@
       const def = DEFAULT_WEIGHTS[m] || 0.05;
       const le = learned[m] || 0;
       weights[m] = 0.7 * le + 0.3 * def;
+    }
+    /* epsilon-greedy Q-nudge: met (1 - eps) de geleerde Q-waarden meenemen,
+       met kleine kans eps exploraat (geen nudge). */
+    if (locKey && Math.random() > EPSILON) {
+      const q = getQ(locKey);
+      for (const m of Object.keys(weights)) {
+        if (q[m] && q[m].n >= 3) weights[m] *= (1 + 0.15 * Math.max(-1, Math.min(1, q[m].avg)));
+      }
     }
     const total = Object.values(weights).reduce((s, w) => s + w, 0) || 1;
     for (const m of Object.keys(weights)) weights[m] = weights[m] / total;
@@ -183,8 +233,143 @@
     return { samples: n, models: Object.keys(memory).length };
   }
 
+
+  /* ═══ 6. Device AI v1: klimaatnet + foutnet ═══════════════
+   Klimaatnet (3 → 24 → 24 → 2, 60 epochs, lr 0,03): leert systematische
+   fout per lead-tijd/ seizoen uit geverifieerde data (doel: tmax/tmin-fout).
+   Foutnet (12 → 12 → 1, 90 epochs, lr 0,04): voorspelt de verwachte
+   onzekerheid (|fout|) per model/variabele/lead-tijd. Warm start lokaal. */
+  const DEV_MIN_SAMPLES = 40;
+
+  function seasonFeat(date) {
+    const d = new Date(date);
+    const doy = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
+    return [Math.sin(2 * Math.PI * doy / 365.25), Math.cos(2 * Math.PI * doy / 365.25)];
+  }
+
+  function deviceMetaKey(locKey) { return `climora_device_${locKey}_meta`; }
+
+  function trainDeviceAI(locKey) {
+    const Neural = window.ClimoraNeural;
+    if (!Neural) return null;
+    const track = load(KEY_TRACK, {});
+    const tmaxRows = [], allRows = [];
+    for (const id of Object.keys(track)) {
+      const e = track[id];
+      if (!e.verified || e.value == null) continue;
+      /* fout is niet opgeslagen; uit memory niet per-sample, dus bewaar bij verifiëren */
+    }
+    /* errors staan in memory als sommen; per-sample fouten bewaren we vanaf nu
+       in het device-track: climora_devsamples_<locKey> */
+    const dsKey = `climora_devsamples_${locKey}`;
+    const samples = load(dsKey, []);
+    if (samples.length < DEV_MIN_SAMPLES) return { trained: false, reason: "samples", n: samples.length };
+
+    const SEED_MAX = 90;
+    /* Klimaatnet: [lead/16, sin, cos] → [errTmax/5, errTmin/5] */
+    const kIn = [], kOut = [];
+    const fIn = [], fOut = [];
+    const MODELS = Object.keys(DEFAULT_WEIGHTS);
+    for (const s of samples) {
+      const [sin, cos] = seasonFeat(s.date);
+      const lead = Math.min(16, Math.max(1, s.lead)) / 16;
+      kIn.push([lead, sin, cos]);
+      kOut.push([s.errTmax != null ? s.errTmax / 5 : 0, s.errTmin != null ? s.errTmin / 5 : 0]);
+      const f12 = [lead, sin, cos, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+      const mi = MODELS.indexOf(s.model);
+      if (mi >= 0 && mi < 5) f12[3 + mi] = 1;
+      if (s.v === "tmax") f12[8] = 1;
+      if (s.v === "tmin") f12[9] = 1;
+      if (s.v === "precip") f12[10] = 1;
+      fIn.push(f12);
+      fOut.push([Math.min(1, Math.abs(s.errTmax != null ? s.errTmax : s.errTmin != null ? s.errTmin : 0) / 5)]);
+    }
+
+    const klimaat = new Neural.MLP([3, 24, 24, 2], 2024);
+    const kKey = `climora_device_klimaat_${locKey}`;
+    Neural.loadWeights(klimaat, kKey);
+    let kLoss = 0;
+    const kEpochs = Math.min(60, Math.max(20, Math.floor(samples.length / 8)));
+    for (let e = 0; e < kEpochs; e++) {
+      for (let i = 0; i < kIn.length; i += 16) kLoss = klimaat.trainBatch(kIn.slice(i, i + 16).map((input, k) => ({ input, target: kOut[i + k] })), 0.03);
+    }
+    Neural.saveWeights(klimaat, kKey);
+
+    const fout = new Neural.MLP([12, 12, 1], 2025);
+    const fKey = `climora_device_fout_${locKey}`;
+    Neural.loadWeights(fout, fKey);
+    let fLoss = 0;
+    const fEpochs = Math.min(90, Math.max(30, Math.floor(samples.length / 6)));
+    for (let e = 0; e < fEpochs; e++) {
+      for (let i = 0; i < fIn.length; i += 16) fLoss = fout.trainBatch(fIn.slice(i, i + 16).map((input, k) => ({ input, target: fOut[i + k] })), 0.04);
+    }
+    Neural.saveWeights(fout, fKey);
+
+    /* RMSE op trainingsset (shrinked, klein bestand) */
+    let sq = 0, c = 0;
+    const step = Math.max(1, Math.floor(kIn.length / 80));
+    for (let i = 0; i < kIn.length; i += step) {
+      const o = klimaat.predict(kIn[i]);
+      sq += (o[0] * 5 - kOut[i][0] * 5) ** 2; c++;
+    }
+    const rmse = c ? Math.round(Math.sqrt(sq / c) * 100) / 100 : null;
+    const meta = load(deviceMetaKey(locKey), {});
+    const info = {
+      trained: true, samples: samples.length, sessions: (meta.sessions || 0) + 1,
+      rmse, lastTrained: new Date().toISOString(),
+    };
+    save(deviceMetaKey(locKey), info);
+    return info;
+  }
+
+  /** Voeg een geverifieerde sample toe (per datum per model één rij). */
+  function addDeviceSample(locKey, date, model, v, err) {
+    const dsKey = `climora_devsamples_${locKey}`;
+    const samples = load(dsKey, []);
+    let row = samples.find(s => s.date === date);
+    if (!row) { row = { date, model, lead: null, errTmax: null, errTmin: null }; samples.push(row); }
+    if (v === "tmax") row.errTmax = err;
+    else if (v === "tmin") row.errTmin = err;
+    if (row.lead == null) row.lead = Math.round((new Date(date) - new Date(todayStr())) / 86400000);
+    if (samples.length > 400) samples.splice(0, samples.length - 400);
+    save(dsKey, samples);
+  }
+
+  /** Corrigeer dagvoorspellingen met het geleerde klimaatnet (systeemberichten). */
+  function applyDeviceAI(locKey, daily) {
+    const Neural = window.ClimoraNeural;
+    if (!Neural || !Array.isArray(daily) || !daily.length) return daily;
+    const meta = load(deviceMetaKey(locKey), {});
+    if (!meta.trained) return daily;
+    let net;
+    try {
+      net = new Neural.MLP([3, 24, 24, 2], 2024);
+      if (!Neural.loadWeights(net, `climora_device_klimaat_${locKey}`)) return daily;
+    } catch { return daily; }
+    const today = todayStr();
+    return daily.map((d, i) => {
+      if (!d || !d.date || d.date < today) return d;
+      const [sin, cos] = seasonFeat(d.date);
+      const out = net.predict([Math.min(1, Math.max(1, i + 1) / 16), sin, cos]);
+      const corrT = Math.max(-2, Math.min(2, -out[0] * 5)) * 0.5;
+      const corrM = Math.max(-2, Math.min(2, -out[1] * 5)) * 0.5;
+      return {
+        ...d,
+        tmax: d.tmax != null ? Math.round((d.tmax + corrT) * 10) / 10 : d.tmax,
+        tmin: d.tmin != null ? Math.round((d.tmin + corrM) * 10) / 10 : d.tmin,
+        _device: { corrT: Math.round(corrT * 10) / 10, corrM: Math.round(corrM * 10) / 10 },
+      };
+    });
+  }
+
+  function getDeviceInfo(locKey) {
+    const meta = load(deviceMetaKey(locKey), {});
+    const n = load(`climora_devsamples_${locKey}`, []).length;
+    return { ...meta, pendingSamples: n, minSamples: DEV_MIN_SAMPLES, trained: !!meta.trained && n >= DEV_MIN_SAMPLES };
+  }
   window.ClimoraCaptain = {
     recordPredictions, verifyAndLearn, getBias, hasLearning,
     computeWeights, getInsights, getStats, MODEL_NAMES, DEFAULT_WEIGHTS,
+    getQ, trainDeviceAI, addDeviceSample, applyDeviceAI, getDeviceInfo,
   };
 })();

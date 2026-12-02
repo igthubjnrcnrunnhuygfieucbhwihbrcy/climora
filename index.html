@@ -129,6 +129,11 @@
             <h2 id="h-regime" style="margin-top:18px">Regime-outlook · dag 17–40</h2>
             <p class="muted small" id="regime-note"></p>
             <div id="regime-rows"></div>
+            <p class="muted small" id="season-note" style="margin-top:10px"></p>
+          </div>
+          <div id="circulation" class="hidden" style="margin-top:14px">
+            <h2 id="h-circulation" style="margin-top:4px">Circulatie — NAO-index</h2>
+            <div id="circulation-body"></div>
           </div>
         </div>
       </section>
@@ -162,6 +167,8 @@
           <h2 id="h-captain">AI Captain — geleerde modelgewichten</h2>
           <div id="captain-weights"></div>
           <div id="captain-insights"></div>
+          <div id="bandit-q" class="hidden"></div>
+          <div id="device-ai" class="hidden" style="margin-top:14px"></div>
         </div>
         <div class="card">
           <h2 id="h-caelia">CAELIA-brein</h2>
@@ -207,6 +214,7 @@
   <script src="js/neuralnet.js"></script>
   <script src="js/caelia-knowledge.js"></script>
   <script src="js/models.js"></script>
+  <script src="js/slm.js"></script>
   <script src="js/captain.js"></script>
   <script src="js/caelia.js"></script>
   <script src="js/chart.js"></script>

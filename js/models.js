@@ -53,7 +53,7 @@
       },
     },
     {
-      name: "ECMWF SEAS5 / EC46", sub: "seasonal-api · SEAS5 + EC46 · 51 members", status: "context",
+      name: "ECMWF SEAS5 / EC46", sub: "seasonal-api · SEAS5 ensemble-middel · 51 members · 90 dagen", status: "active",
       desc: {
         nl: "Seizoensverwachting tot 7 maanden — bedoeld als context voor de regime-analyse; nog niet in de pijplijn.",
         en: "Seasonal outlook up to 7 months — intended as context for regime analysis; not yet in the pipeline.",
@@ -96,7 +96,7 @@
       },
     },
     {
-      name: "Device AI", sub: "v1 — toestelvalidatie · klimaatnet 3→24→24→2 · foutnet n→12→1", status: "off",
+      name: "Device AI", sub: "v1 — toestelvalidatie · klimaatnet 3→24→24→2 (60 epochs, lr 0,03) · foutnet 12→12→1 (90 epochs, lr 0,04)", status: "active",
       desc: {
         nl: "Valideert de voorspelling lokaal en leert systematische modelfouten uit geverifieerde data. In deze versie doet de AI Captain die controle grofweg; het fulldevice-netwerk is nog niet geactiveerd.",
         en: "Validates forecasts on-device and learns systematic model errors from verified data. In this version the AI Captain handles that check; the full device network is not yet enabled.",
@@ -115,15 +115,15 @@
       },
     },
     {
-      name: "Gradient Boosting", sub: "14 stumps · lr 0,35", status: "off",
+      name: "Gradient Boosting", sub: "14 stumps · lr 0,35 · residuen op temperatuur-anomalie", status: "active",
       desc: {
-        nl: "Corrigeert residuen op de temperatuuranomalie. Voorbereid voor de CAELIA-nazorg; niet actief in deze statische versie.",
-        en: "Corrects residuals on the temperature anomaly. Prepared as a CAELIA second pass; not active in this static version.",
-        de: "Korrigiert Residuen der Temperaturanomalie. Als CAELIA-Zweitrunde vorbereitet; in dieser statischen Version inaktiv.",
+        nl: "Fit 14 stumps op de residuen van het neuraal netwerk en mengt de correctie (max ±1,5°) in de CAELIA-dagen — tweede meningsronde, elke training.",
+        en: "Fits 14 stumps on the neural network residuals and blends the correction (max ±1.5°) into the CAELIA days — a second opinion, every training run.",
+        de: "Passt 14 Stumps an die Residuen des neuronalen Netzes an und mischt die Korrektur (max ±1,5°) in die CAELIA-Tage — zweite Meinung, jedes Training.",
       },
     },
     {
-      name: "Elman-RNN", sub: "8 verborgen · 5 invoer · lr 0,02 · 3 epochs", status: "off",
+      name: "Elman-RNN", sub: "8 verborgen · 5 invoer · lr 0,02 · 3 epochs · BPTT", status: "active",
       desc: {
         nl: "Leest de reeks dagelijkse anomalieën als sequentie en rolt die door over de horizon. Volgt na de brein-integratie.",
         en: "Reads the daily anomaly sequence and rolls it across the horizon. Planned after the brain integration.",
@@ -131,11 +131,11 @@
       },
     },
     {
-      name: "Reinforcement Learning", sub: "epsilon-greedy bandit · α 0,15 · ε 0,05", status: "off",
+      name: "Reinforcement Learning", sub: "epsilon-greedy bandit · α 0,15 · ε 0,05 · Q-waarden bewaard", status: "active",
       desc: {
-        nl: "Leert per weermodel hoe sterk het gewicht bijgesteld moet worden (Q-waarden). Nog niet actief; de Captain leert nu met statische bias.",
-        en: "Learns per model how strongly to adjust its weight (Q-values). Not yet active; the Captain currently learns with static bias.",
-        de: "Lern pro Modell, wie stark das Gewicht angepasst wird (Q-Werte). Noch nicht aktiv; der Captain lernt derzeit mit statischer Bias.",
+        nl: "Updatet per verificatie de Q-waarde per model (reward = -genormaliseerde fout) en stuurt de gewichten epsilon-greedy bij; Q blijft per locatie bewaard.",
+        en: "On each verification it updates the per-model Q-value (reward = negative normalized error) and nudges weights epsilon-greedy; Q persists per location.",
+        de: "Aktualisiert bei jeder Verifikation den Q-Wert pro Modell (Reward = -normalisierter Fehler) und justiert Gewichte epsilon-greedy; Q bleibt pro Ort erhalten.",
       },
     },
   ];
@@ -164,7 +164,7 @@
     { name: "AO", sub: "NOAA CPC", desc: { nl: "Arctische oscillatie — koude-invallen en blokkades.", en: "Arctic Oscillation — cold outbreaks and blocking.", de: "Arktische Oszillation \u2014 K\u00e4lteeinbr\u00fcche und Blockierungen." } },
     { name: "PNA", sub: "NOAA CPC", desc: { nl: "Pacifisch-Noord-Amerikaans patroon — golfpatroon op gematigde breedte.", en: "Pacific–North American pattern — mid-latitude wave pattern.", de: "Pazifik-Nordamerika-Muster \u2014 Wellenmuster der gem\u00e4\u00dfigen Breiten." } },
     { name: "ONI / ENSO", sub: "NOAA PSL", desc: { nl: "El Niño/La Niña — seizoensinvloed op het Europese weerbeeld.", en: "El Niño/La Niña — seasonal influence on the European weather picture.", de: "El Ni\u00f1o/La Ni\u00f1a \u2014 jahreszeitlicher Einfluss auf das europ\u00e4ische Wetterbild." } },
-  ].map(x => ({ ...x, status: "context" }));
+  ].map(x => ({ ...x, status: "active", proxy: true }));
 
   function badge(status, t) {
     return `<span class="st-badge st-${status}">${escape(t(STATUS[status]))}</span>`;

@@ -479,6 +479,256 @@
     return acc;
   }
 
+  /* ── Tweede meningsronde (ML-leerlaag) ──────────────────────
+   1. Gradient Boosting: 14 stumps, lr 0,35 — fit residuen van het MLP.
+   2. Elman-RNN: 8 verborgen · 5 invoer · lr 0,02 · 3 epochs — rolt de
+      anomalie-sequentie door over de horizon (dag 17–40). */
+
+  function quantile(arr, q) {
+    const a = arr.slice().sort((x, y) => x - y);
+    const i = Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * q)));
+    return a[i];
+  }
+
+  /** Gradient Boosting op de MLP-residuen (temperatuur-anomalie). */
+  function fitBoosting(ds, net, opts) {
+    const N_STUMPS = 14, LR = 0.35, MAX_ROWS = 800;
+    const n = ds.inputs.length;
+    if (n < 200) return { stumps: [], rmse: null, used: false };
+    /* gesampled rijen voor de split-zoektocht (snelheid) */
+    const rows = [];
+    const step = Math.max(1, Math.floor(n / MAX_ROWS));
+    for (let i = 0; i < n; i += step) rows.push(i);
+
+    const F = ds.inputs[0].length;
+    const stumps = [];
+    const res = ds.inputs.map((x, i) => {
+      const p = net.predict(x);
+      return [ds.outputs[i][0] - p[0], ds.outputs[i][1] - p[1]];
+    });
+    let sqSum = 0;
+    for (const r of res) sqSum += r[0] * r[0] + r[1] * r[1];
+
+    for (let s = 0; s < N_STUMPS && sqSum > 1e-9; s++) {
+      /* quantiel thresholds per feature (van gesampled rijen) */
+      let best = null;
+      for (let f = 0; f < F; f++) {
+        const col = rows.map(i => ds.inputs[i][f]);
+        for (let q = 0.15; q <= 0.85; q += 0.14) {
+          const thr = quantile(col, q);
+          let sL = [0, 0], sR = [0, 0], nL = 0, nR = 0;
+          for (const i of rows) {
+            const r = res[i];
+            if (ds.inputs[i][f] <= thr) { sL[0] += r[0]; sL[1] += r[1]; nL++; }
+            else { sR[0] += r[0]; sR[1] += r[1]; nR++; }
+          }
+          if (nL < 20 || nR < 20) continue;
+          const sse = (sL[0] * sL[0] + sL[1] * sL[1]) / nL + (sR[0] * sR[0] + sR[1] * sR[1]) / nR;
+          if (!best || sse < best.sse) best = { f, thr, sse, outL: [sL[0] / nL, sL[1] / nL], outR: [sR[0] / nR, sR[1] / nR] };
+        }
+      }
+      if (!best) break;
+      const stump = { f: best.f, thr: best.thr, outL: best.outL, outR: best.outR, lr: LR };
+      stumps.push(stump);
+      /* residuen bijwerken over ALLE rijen */
+      sqSum = 0;
+      for (let i = 0; i < n; i++) {
+        const x = ds.inputs[i][stump.f] <= stump.thr ? stump.outL : stump.outR;
+        res[i][0] -= LR * x[0]; res[i][1] -= LR * x[1];
+        sqSum += res[i][0] * res[i][0] + res[i][1] * res[i][1];
+      }
+    }
+    const rmse = Math.sqrt(sqSum / (2 * n));
+    return {
+      stumps, rmse, used: stumps.length > 0,
+      predict(x) {
+        const out = [0, 0];
+        for (const st of stumps) {
+          const o = x[st.f] <= st.thr ? st.outL : st.outR;
+          out[0] += st.lr * o[0]; out[1] += st.lr * o[1];
+        }
+        return out;
+      },
+    };
+  }
+
+  /** Elman-RNN: leert de anomalie-sequentie en rolt door over de horizon. */
+  function trainElmanRNN(days, clim, recentObs) {
+    const H = 8, IN = 5, OUTD = 2, EPOCHS = 3, LR = 0.02;
+    if (days.length < 300 || recentObs.length < 14) return { ready: false };
+
+    const zOf = (d, field) => clim.z(d.date, field, d[field] != null ? d[field] : null);
+    /* 5 invoer: [z_tmax, z_tmin, neerslag (0/1 geschaald), wind_z, week-middel] */
+    const inputAt = (i) => {
+      const d = days[i];
+      if (!d || d.tmax == null) return null;
+      const prev = days[i - 1];
+      if (!prev || prev.tmax == null) return null;
+      let week = 0, cnt = 0;
+      for (let k = 1; k <= 7 && i - k >= 0; k++) {
+        const dd = days[i - k];
+        if (dd && dd.tmax != null) { week += zOf(dd, "tmax"); cnt++; }
+      }
+      if (cnt < 7) return null;
+      return [zOf(d, "tmax"), zOf(d, "tmin"), Math.min(1, (d.precip || 0) / 5), zOf(d, "wind"), week / cnt];
+    };
+    /* doel: anomalie van de volgende dag */
+    const targetAt = (i) => {
+      const d = days[i];
+      if (!d || d.tmax == null) return null;
+      return [zOf(d, "tmax"), zOf(d, "tmin")];
+    };
+
+    /* param-init (Klein, deterministisch) */
+    let seed = 2024;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; };
+    const wxh = [], whh = [], why = [];
+    for (let i = 0; i < H; i++) { wxh.push(Array.from({ length: IN }, () => rnd() * 0.4)); whh.push(Array.from({ length: H }, () => rnd() * 0.3)); }
+    for (let o = 0; o < OUTD; o++) why.push(Array.from({ length: H }, () => rnd() * 0.4));
+    const bh = new Array(H).fill(0), by = new Array(OUTD).fill(0);
+    const tanh = Math.tanh;
+
+    /* trainingssequenties (archive, lengte 24, stride 8) */
+    const SEQ = 24;
+    const starts = [];
+    for (let s = 15; s + SEQ < days.length; s += 8) starts.push(s);
+
+    const train = () => {
+      for (let e = 0; e < EPOCHS; e++) {
+        for (const s0 of starts) {
+          const hs = [new Array(H).fill(0)];
+          const xs = [], ts = [];
+          for (let t = 0; t < SEQ; t++) {
+            const i = s0 + t;
+            const x = inputAt(i);
+            if (!x) break;
+            xs.push(x); ts.push(targetAt(i + 1));
+            const h = [];
+            for (let j = 0; j < H; j++) {
+              let a = bh[j];
+              for (let k = 0; k < IN; k++) a += wxh[j][k] * x[k];
+              for (let k = 0; k < H; k++) a += whh[j][k] * hs[t][k];
+              h.push(tanh(a));
+            }
+            hs.push(h);
+          }
+          const T = xs.length;
+          if (T < 8 || ts.some(v => !v)) continue;
+          /* BPTT */
+          const dWxh = wxh.map(r => r.map(() => 0)), dWhh = whh.map(r => r.map(() => 0));
+          const dWhy = why.map(r => r.map(() => 0)), dBh = new Array(H).fill(0), dBy = new Array(OUTD).fill(0);
+          let dhNext = new Array(H).fill(0);
+          for (let t = T - 1; t >= 0; t--) {
+            const h = hs[t + 1], hp = hs[t];
+            const dy = [];
+            for (let o = 0; o < OUTD; o++) dy.push(why[o].reduce((s, w, j) => s + w * h[j], by[o]) - ts[t][o]);
+            const dh = new Array(H).fill(0);
+            for (let o = 0; o < OUTD; o++) for (let j = 0; j < H; j++) { dWhy[o][j] += dy[o] * h[j]; dBy[o] += dy[o]; dh[j] += why[o][j] * dy[o]; }
+            for (let j = 0; j < H; j++) dh[j] += dhNext[j];
+            const dz = new Array(H);
+            for (let j = 0; j < H; j++) dz[j] = dh[j] * (1 - h[j] * h[j]);
+            for (let j = 0; j < H; j++) {
+              dBh[j] += dz[j];
+              for (let k = 0; k < IN; k++) dWxh[j][k] += dz[j] * xs[t][k];
+              for (let k = 0; k < H; k++) dWhh[j][k] += dz[j] * hp[k];
+            }
+            dhNext = new Array(H).fill(0);
+            for (let j = 0; j < H; j++) for (let k = 0; k < H; k++) dhNext[k] += whh[j][k] * dz[j];
+          }
+          for (let j = 0; j < H; j++) {
+            bh[j] -= LR * dBh[j];
+            for (let k = 0; k < IN; k++) wxh[j][k] -= LR * dWxh[j][k];
+            for (let k = 0; k < H; k++) whh[j][k] -= LR * dWhh[j][k];
+          }
+          for (let o = 0; o < OUTD; o++) { by[o] -= LR * dBy[o]; for (let j = 0; j < H; j++) why[o][j] -= LR * dWhy[o][j]; }
+        }
+      }
+    };
+
+    const step = (x, hPrev) => {
+      const h = [];
+      for (let j = 0; j < H; j++) {
+        let a = bh[j];
+        for (let k = 0; k < IN; k++) a += wxh[j][k] * x[k];
+        for (let k = 0; k < H; k++) a += whh[j][k] * hPrev[k];
+        h.push(tanh(a));
+      }
+      return h;
+    };
+
+    try { train(); } catch { return { ready: false }; }
+
+    /* validatie-RMSE op laatste sequenties */
+    let sq = 0, cnt = 0;
+    const valStart = days.length - 30;
+    for (let s = valStart; s + 5 < days.length - 1; s += 5) {
+      let h = new Array(H).fill(0);
+      let ok = true;
+      for (let t = s - 8; t <= s; t++) { const x = inputAt(t); if (!x) { ok = false; break; } h = step(x, h); }
+      if (!ok) continue;
+      const out = why.map((w, o) => w.reduce((s2, wi, j) => s2 + wi * h[j], by[o]));
+      const tg = targetAt(s + 1);
+      if (!tg) continue;
+      sq += (out[0] - tg[0]) ** 2; cnt++;
+    }
+    const rmse = cnt ? Math.sqrt(sq / cnt) : null;
+
+    /* doorrollen vanaf de laatste 8 waarnemingsdagen over 40 dagen */
+    const anchor = recentObs.length - 1;
+    let h = new Array(H).fill(0), okAll = true;
+    for (let t = anchor - 7; t <= anchor; t++) {
+      const x = inputAt(t);
+      if (!x) { okAll = false; break; }
+      h = step(x, h);
+    }
+    if (!okAll) return { ready: false };
+    const forecastZ = [];
+    for (let i = 1; i <= 40; i++) {
+      const out = why.map((w, o) => w.reduce((s2, wi, j) => s2 + wi * h[j], by[o]));
+      forecastZ.push({ step: i, zTmax: out[0], zTmin: out[1] });
+      /* zelf-terugkoppeling: voorspelde z als volgende invoer (persistente neerslag/wind vervagen) */
+      h = step([out[0], out[1], 0.1, 0, out[0]], h);
+    }
+    return { ready: true, hidden: H, epochs: EPOCHS, rmse, forecastZ };
+  }
+
+  /** Tweede meningsronde toepassen op de gerefineerde dagen. */
+  function applySecondOpinion(refined, boost, rnn, clim, recentObs, forecast) {
+    const series = recentObs.concat(forecast.map(d => ({ date: d.date, tmax: d.tmax, tmin: d.tmin, precip: d.precip, wind: d.wind })));
+    const anchorIdx = recentObs.length - 1;
+    let adjusted = 0;
+    const out = refined.map((day, j) => {
+      if (!day || day.tmax == null) return day;
+      const horizon = Math.max(1, Math.round((Date.parse(day.date) - Date.parse(series[anchorIdx].date)) / 86400000));
+      let tmax = day.tmax, tmin = day.tmin;
+      const isAI = day.source === "caelia";
+      /* 1. Boosting-correctie op de MLP-residuen (alleen CAELIA-dagen, klein houden) */
+      if (boost && boost.used && isAI) {
+        const f = buildFeatures(series, anchorIdx, horizon, clim);
+        if (f) {
+          const b = boost.predict(f);
+          tmax += Math.max(-1.5, Math.min(1.5, b[0])) * 0.3;
+          tmin += Math.max(-1.5, Math.min(1.5, b[1])) * 0.3;
+          adjusted++;
+        }
+      }
+      /* 2. RNN-sequentie-outlook (groeit mee met de horizon, max 0,15 gewicht) */
+      if (rnn && rnn.ready && horizon >= 1) {
+        const step = rnn.forecastZ[Math.min(39, horizon - 1)];
+        if (step) {
+          const wR = Math.min(0.15, 0.04 + horizon * 0.004);
+          const nT = clim.stats(dayOfYear(day.date), "tmax");
+          const nM = clim.stats(dayOfYear(day.date), "tmin");
+          if (nT.mean != null) tmax += Math.max(-3, Math.min(3, step.zTmax * nT.std)) * wR;
+          if (nM.mean != null) tmin += Math.max(-3, Math.min(3, step.zTmin * nM.std)) * wR;
+        }
+      }
+      if (tmax === day.tmax && tmin === day.tmin) return day;
+      return { ...day, tmax: Math.round(tmax * 10) / 10, tmin: Math.round(tmin * 10) / 10, _second: true };
+    });
+    return { refined: out, adjusted };
+  }
+
   let session = 0;
 
   /**
@@ -548,7 +798,18 @@
 
         const recentObs = days.slice(-30);
         const brain = refineWithBrain(net, clim, recentObs, forecast);
-        const physics = Knowledge.runCaeliaPhysicsReasoning(brain.refined, clim);
+
+        /* Tweede meningsronde: Gradient Boosting + Elman-RNN */
+        say({ phase: "second_opinion", progress: 0.85, message: "Tweede meningsronde: gradient boosting + Elman-RNN…" });
+        let boost = { used: false }, rnn = { ready: false }, second = null;
+        try {
+          boost = fitBoosting(ds, net);
+          rnn = trainElmanRNN(days, clim, recentObs);
+          second = applySecondOpinion(brain.refined, boost, rnn, clim, recentObs, forecast);
+        } catch { /* tweede mening mag nooit breken */ }
+        const refined2 = second ? second.refined : brain.refined;
+
+        const physics = Knowledge.runCaeliaPhysicsReasoning(refined2, clim);
 
         const report = {
           architecture: SIZES.join(" → "),
@@ -562,6 +823,11 @@
           corrections: [...brain.corrections, ...physics.corrections],
           thoughts: physics.thoughts,
           knowledge: Knowledge.getLibraryStats(),
+          secondOpinion: {
+            boosting: { stumps: (boost.stumps || []).length, rmse: boost.rmse != null ? Math.round(boost.rmse * 100) / 100 : null, used: !!boost.used },
+            rnn: { ready: !!rnn.ready, hidden: rnn.hidden || 8, rmse: rnn.rmse != null ? Math.round(rnn.rmse * 100) / 100 : null },
+            adjusted: second ? second.adjusted : 0,
+          },
         };
         saveMeta(key, {
           sessions: report.sessions, rmse: rmseC,

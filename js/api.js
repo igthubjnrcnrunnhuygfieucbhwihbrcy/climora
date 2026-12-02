@@ -272,9 +272,42 @@
     return { host: `https://${d.host || "tilecache.rainviewer.com"}`.replace("https://https://", "https://"), frames: past.concat(nowcast) };
   }
 
+
+  /* == Klimaatindexen en circulatie (NAO-proxy via twee-punts MSLP) == */
+  async function fetchCirculation() {
+    /* Azoren-hoog vs. IJsland-laag: de klassieke NAO-definitie */
+    const az = await jfetch(`https://api.open-meteo.com/v1/forecast?latitude=37.8&longitude=-25.5&daily=pressure_msl_mean&timezone=auto&forecast_days=7`);
+    const ic = await jfetch(`https://api.open-meteo.com/v1/forecast?latitude=64.1&longitude=-21.9&daily=pressure_msl_mean&timezone=auto&forecast_days=7`);
+    if (!az.daily || !ic.daily) return null;
+    const nao = [];
+    for (let i = 0; i < az.daily.time.length; i++) {
+      const a = az.daily.pressure_msl_mean[i], b = ic.daily.pressure_msl_mean[i];
+      if (a == null || b == null) { nao.push(null); continue; }
+      nao.push(Math.round((a - b) * 10) / 10);
+    }
+    const valid = nao.filter(v => v != null);
+    if (!valid.length) return null;
+    const avg = Math.round(valid.reduce((s, v) => s + v, 0) / valid.length * 10) / 10;
+    const state = avg >= 8 ? "positief" : avg <= 0 ? "negatief" : "neutraal";
+    return { dates: az.daily.time, nao, avg, state };
+  }
+
+  /* == ECMWF SEAS5 seizoenscontext (ensemble-middel, 90 dagen) == */
+  async function fetchSeasonal(lat, lon) {
+    const url = `https://seasonal-api.open-meteo.com/v1/seasonal?latitude=${lat}&longitude=${lon}` +
+      `&daily=temperature_2m_mean,precipitation_sum_mean&models=ecmwf_seas5&forecast_days=90`;
+    const d = await jfetch(url);
+    if (!d.daily || !d.daily.time) return null;
+    return {
+      time: d.daily.time,
+      tmean: d.daily.temperature_2m_mean,
+      precip: d.daily.precipitation_sum_mean,
+    };
+  }
+
   window.ClimoraAPI = {
     jfetch, geocodeSearch, reverseGeocode, ipLocate, gpsLocate,
     OM_MODELS, fetchOmModel, fetchMetNo, fetchHourly, fetchMinutely15, fetchAirQuality,
-    fetchArchive, fetchPastActuals, fetchWarnings, fetchRadarFrames,
+    fetchArchive, fetchPastActuals, fetchWarnings, fetchRadarFrames, fetchCirculation, fetchSeasonal,
   };
 })();

@@ -118,17 +118,19 @@
 
     setLoadingStep("load_captain");
     try { await Captain().verifyAndLearn(locKey, loc.lat, loc.lon); } catch { /* leren mag nooit breken */ }
-    const { weights, learned } = Captain().computeWeights();
+    const { weights, learned } = Captain().computeWeights(locKey);
     state.learned = learned;
 
     setLoadingStep("load_sources");
-    const [modelsRes, metNoRes, min15Res, hourlyRes, airRes, warningsRes] = await Promise.allSettled([
+    const [modelsRes, metNoRes, min15Res, hourlyRes, airRes, warningsRes, circRes, seasonRes] = await Promise.allSettled([
       Promise.all(API().OM_MODELS.map(m => API().fetchOmModel(loc.lat, loc.lon, m.id))),
       API().fetchMetNo(loc.lat, loc.lon),
       API().fetchMinutely15(loc.lat, loc.lon),
       API().fetchHourly(loc.lat, loc.lon),
       API().fetchAirQuality(loc.lat, loc.lon),
       API().fetchWarnings(loc.countryCode),
+      API().fetchCirculation(),
+      API().fetchSeasonal(loc.lat, loc.lon),
     ]);
 
     const models = [];
@@ -196,6 +198,7 @@
       const archive = await API().fetchArchive(loc.lat, loc.lon);
       brainArchive = archive;
       const profile = Caelia().buildClimateProfile(archive);
+      state.caeliaProfile = profile;
       const ext = Caelia().extendTo40(daily, profile, archive, Captain().hasLearning());
       state.extended = ext.days;
       state.caeliaInfo = { analogYears: ext.analogYears, regimes: ext.regimes, hasProfile: !!profile };
@@ -210,6 +213,11 @@
     state.hourly = hourlyRes.status === "fulfilled" ? hourlyRes.value : [];
     state.air = airRes.status === "fulfilled" ? airRes.value : null;
     state.warnings = warningsRes.status === "fulfilled" ? warningsRes.value : [];
+    state.circulation = circRes.status === "fulfilled" ? circRes.value : null;
+    state.seasonal = seasonRes.status === "fulfilled" ? seasonRes.value : null;
+
+    /* Device AI v1: geleerde systeembericht-correctie op dag 1-16 */
+    try { state.daily = Captain().applyDeviceAI(locKey, state.daily); } catch { /* mag nooit breken */ }
 
     renderAll(learned);
 
@@ -603,12 +611,77 @@
       $("regime-block").after(longList);
     }
     longList.className = state.showLongRange ? "" : "hidden";
-    longList.innerHTML = ext.map((d, i) => rowHtml(d, i + 16)).join("");
+    /* Local SLM v1: regelgebaseerde NLG-samenvatting + kwaliteitsscore per dag */
+    const SLM = window.ClimoraSLM;
+    const prof = state.caeliaProfile;
+    longList.innerHTML = ext.map((d, i) => {
+      const doy = prof ? dayOfYearNum(d.date) : null;
+      const climMean = prof && doy != null && prof[doy] && prof[doy].tmaxMean != null ? prof[doy].tmaxMean : null;
+      const s = SLM ? SLM.summarizeDay(d, i + 16, climMean, I18N().lang) : null;
+      const slmHtml = s
+        ? `<div class="d-slm"><span class="d-slm-text">${escapeHtml(s.text)}</span><span class="q-badge q-${s.quality >= 70 ? "high" : s.quality >= 45 ? "med" : "low"}">${s.quality}%</span></div>`
+        : "";
+      return rowHtml(d, i + 16) + slmHtml;
+    }).join("");
+
+    /* Circulatie-index (NAO-proxy) */
+    renderCirculation();
+
+    /* Seizoenscontext (ECMWF SEAS5 ensemble-middel) */
+    const seasonNote = $("season-note");
+    if (seasonNote) {
+      const ctx = seasonalContext();
+      seasonNote.textContent = ctx ? I18N().t("season_context", { a: ctx.anom, w: ctx.weeks }) : "";
+    }
+  }
+
+  function dayOfYearNum(dateStr) {
+    const d = new Date(dateStr + "T12:00:00");
+    return Math.min(365, Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000));
+  }
+
+  function seasonalContext() {
+    const s = state.seasonal, prof = state.caeliaProfile;
+    if (!s || !s.time || !s.tmean || !prof) return null;
+    /* weken 5-8 (dag 29-56): vergelijk SEAS5 tmean met klimaatgemiddelde tmean */
+    let sum = 0, n = 0;
+    for (let i = 28; i < Math.min(56, s.time.length); i++) {
+      const doy = dayOfYearNum(s.time[i]);
+      const p = prof[doy];
+      if (!p || p.tmaxMean == null || p.tminMean == null) continue;
+      sum += s.tmean[i] - (p.tmaxMean + p.tminMean) / 2;
+      n++;
+    }
+    if (!n) return null;
+    return { anom: Math.round(sum / n * 10) / 10, weeks: "5–8" };
+  }
+
+  function renderCirculation() {
+    const c = state.circulation;
+    const wrap = $("circulation");
+    if (!wrap) return;
+    if (!c || !c.nao || !c.nao.some(v => v != null)) { show("circulation", false); return; }
+    $("h-circulation").textContent = I18N().t("h_circulation");
+    const bars = c.nao.map((v, i) => {
+      if (v == null) return "";
+      const h = Math.min(100, Math.abs(v) * 4);
+      const up = v >= 0;
+      return `<div class="circ-col" title="${escapeHtml(fmtDate(c.dates[i], { weekday: "short", day: "numeric", month: "short" }))}: ${v} hPa">
+        <div class="circ-bar ${up ? "circ-pos" : "circ-neg"}" style="height:${Math.max(4, h)}%"></div>
+      </div>`;
+    }).join("");
+    const stateKey = c.state === "positief" ? "circ_state_pos" : c.state === "negatief" ? "circ_state_neg" : "circ_state_neu";
+    const hintKey = c.state === "positief" ? "circ_hint_pos" : c.state === "negatief" ? "circ_hint_neg" : "circ_hint_neu";
+    $("circulation-body").innerHTML = `
+      <p class="circ-avg">${escapeHtml(I18N().t("circ_state", { s: I18N().t(stateKey), v: c.avg }))}</p>
+      <div class="circ-bars">${bars}</div>
+      <p class="muted small">${escapeHtml(I18N().t(hintKey))}</p>`;
+    show("circulation", true);
   }
 
   /* ── Pagina: Maker Dashboard ───────────────────────── */
   function renderMaker(learned) {
-    const { weights } = Captain().computeWeights();
+    const { weights } = Captain().computeWeights(state.location ? `${state.location.lat.toFixed(2)},${state.location.lon.toFixed(2)}` : null);
     const stats = Captain().getStats();
     $("h-captain").textContent = I18N().t("h_captain");
     $("captain-weights").innerHTML = Object.keys(weights).map(m => {
@@ -622,6 +695,9 @@
       (insights.length
         ? insights.map(i => `<div class="insight-item">${escapeHtml(i.text)}</div>`).join("")
         : `<p class="muted small">${escapeHtml(I18N().t("captain_no_data"))}</p>`);
+
+    renderBanditQ(locKeyNow());
+    renderDeviceAI(locKeyNow());
 
     const info = state.caeliaInfo || {};
     const regimes = Object.keys(info.regimes || {}).map(r => {
@@ -651,6 +727,46 @@
     $("air-content").innerHTML = `<div class="air-grid">${items.map(i => `<div class="air-item"><div class="label">${escapeHtml(i.label)}</div><div class="value">${escapeHtml(i.value)}</div></div>`).join("")}</div>`;
   }
 
+  function locKeyNow() {
+    const loc = state.location;
+    return loc ? `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}` : null;
+  }
+
+  function renderBanditQ(locKey) {
+    const el = $("bandit-q");
+    if (!el) return;
+    const q = locKey ? Captain().getQ(locKey) : {};
+    const models = Object.keys(q);
+    if (!models.length) { show("bandit-q", false); return; }
+    el.innerHTML = `<h3 class="small muted" style="margin:14px 0 4px">${escapeHtml(I18N().t("bandit_title"))}</h3>` +
+      models.map(m => {
+        const name = Captain().MODEL_NAMES[m] || m;
+        const avg = q[m].avg;
+        const w = Math.min(100, Math.abs(avg) * 100);
+        const cls = avg >= 0 ? "q-pos" : "q-neg";
+        return `<div class="weight-row"><span class="w-name">${escapeHtml(name)}</span>
+          <div class="w-bar"><span class="${cls}" style="width:${Math.max(3, w)}%"></span></div>
+          <span class="w-pct">${avg >= 0 ? "+" : ""}${avg.toFixed(2)}</span></div>`;
+      }).join("") + `<p class="muted small">${escapeHtml(I18N().t("bandit_sub"))}</p>`;
+    show("bandit-q", true);
+  }
+
+  function renderDeviceAI(locKey) {
+    const el = $("device-ai");
+    if (!el) return;
+    const info = locKey ? Captain().getDeviceInfo(locKey) : null;
+    if (!info) { show("device-ai", false); return; }
+    const title = `<h3 class="small muted" style="margin:2px 0 4px">${escapeHtml(I18N().t("device_title"))}</h3>`;
+    let body;
+    if (info.trained) {
+      body = `<p class="muted small">${escapeHtml(I18N().t("device_trained", { n: info.samples }))} · RMSE ${info.rmse != null ? info.rmse + " °C" : "—"} · ${escapeHtml(I18N().t("device_sessions", { n: info.sessions }))}</p>`;
+    } else {
+      body = `<p class="muted small">${escapeHtml(I18N().t("device_pending", { n: info.pendingSamples, min: info.minSamples }))}</p>`;
+    }
+    el.innerHTML = title + body;
+    show("device-ai", true);
+  }
+
   function renderBrain() {
     const r = state.caeliaBrain;
     const u = state.units;
@@ -671,6 +787,9 @@
         ${brainStat(I18N().t("brain_rmse"), r.rmseC + " °C")}
         ${brainStat(I18N().t("brain_sessions"), String(r.sessions))}
         ${brainStat(I18N().t("brain_thoughts"), String((r.thoughts || []).length))}
+        ${r.secondOpinion ? brainStat(I18N().t("so_boost"), `${r.secondOpinion.boosting.stumps} stumps${r.secondOpinion.boosting.rmse != null ? " · RMSE " + r.secondOpinion.boosting.rmse : ""}`) : ""}
+        ${r.secondOpinion ? brainStat(I18N().t("so_rnn"), `${I18N().t("so_hidden", { n: r.secondOpinion.rnn.hidden })}${r.secondOpinion.rnn.rmse != null ? " · RMSE " + r.secondOpinion.rnn.rmse : ""}`) : ""}
+        ${r.secondOpinion ? brainStat(I18N().t("so_adjusted"), String(r.secondOpinion.adjusted)) : ""}
       </div>
       <h3 class="small muted" style="margin:14px 0 4px">${escapeHtml(I18N().t("brain_trace"))}</h3>
       ${traceHtml}
