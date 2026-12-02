@@ -21,7 +21,6 @@
     warnings: [],
     units: null,
     caeliaInfo: null,
-    showLongRange: false,
   };
 
   /* ── Helpers ───────────────────────────────────────── */
@@ -261,13 +260,15 @@
     $("location-name").textContent = loc.name + (loc.countryCode ? " " + loc.countryCode.toUpperCase() : "");
     document.title = `ClimoraWeather — ${loc.name}`;
 
+    /* Eerst zichtbaar maken, DAN tekenen — anders meten canvasen 0px breedte */
+    show("app-root", true);
+    show("loading", false);
+
     renderWarnings();
     renderHome();
     renderDays40();
     renderAir();
     renderStaticTexts();
-    show("app-root", true);
-    show("loading", false);
   }
 
   function renderWarnings() {
@@ -551,17 +552,27 @@
       </div>`;
     };
 
-    $("daily-rows").innerHTML = state.daily.map((d, i) => rowHtml(d, i)).join("");
-
-    /* Regime-outlook + dag 17–40 */
+    /* ALLE 40 dagen direct zichtbaar (dag 0–39); dag 17+ krijgt SLM-samenvatting */
     const ext = state.extended;
+    const SLM = window.ClimoraSLM;
+    const prof = state.caeliaProfile;
+    $("daily-rows").innerHTML = all.map((d, i) => {
+      if (i < state.daily.length || !SLM) return rowHtml(d, i);
+      const doy = prof ? dayOfYearNum(d.date) : null;
+      const climMean = prof && doy != null && prof[doy] && prof[doy].tmaxMean != null ? prof[doy].tmaxMean : null;
+      const summ = SLM.summarizeDay(d, i, climMean, I18N().lang);
+      const slmHtml = summ
+        ? `<div class="d-slm"><span class="d-slm-text">${escapeHtml(summ.text)}</span><span class="q-badge q-${summ.quality >= 70 ? "high" : summ.quality >= 45 ? "med" : "low"}">${summ.quality}%</span></div>`
+        : "";
+      return rowHtml(d, i) + slmHtml;
+    }).join("");
+
+    /* Regime-outlook (dag 17–40) onder de volledige lijst */
     const hasExt = ext.length > 0;
     show("regime-block", hasExt);
-    show("btn-toggle-long", hasExt);
     if (!hasExt) return;
 
     $("regime-note").textContent = I18N().t("regime_sub");
-    $("btn-toggle-long").textContent = state.showLongRange ? I18N().t("regime_hide_days") : I18N().t("regime_show_days");
 
     /* Groepeer per regime, zoals RegimeOutlook */
     const groups = {};
@@ -600,27 +611,6 @@
           </div>
         </div>
       </div>`;
-    }).join("");
-
-    /* Lange-lijst (17–40) onder de regimes */
-    let longList = $("daily-rows-long");
-    if (!longList) {
-      longList = document.createElement("div");
-      longList.id = "daily-rows-long";
-      $("regime-block").after(longList);
-    }
-    longList.className = state.showLongRange ? "" : "hidden";
-    /* Local SLM v1: regelgebaseerde NLG-samenvatting + kwaliteitsscore per dag */
-    const SLM = window.ClimoraSLM;
-    const prof = state.caeliaProfile;
-    longList.innerHTML = ext.map((d, i) => {
-      const doy = prof ? dayOfYearNum(d.date) : null;
-      const climMean = prof && doy != null && prof[doy] && prof[doy].tmaxMean != null ? prof[doy].tmaxMean : null;
-      const s = SLM ? SLM.summarizeDay(d, i + 16, climMean, I18N().lang) : null;
-      const slmHtml = s
-        ? `<div class="d-slm"><span class="d-slm-text">${escapeHtml(s.text)}</span><span class="q-badge q-${s.quality >= 70 ? "high" : s.quality >= 45 ? "med" : "low"}">${s.quality}%</span></div>`
-        : "";
-      return rowHtml(d, i + 16) + slmHtml;
     }).join("");
 
     /* Circulatie-index (NAO-proxy) */
@@ -755,11 +745,6 @@
     $("btn-open-radar").addEventListener("click", () => switchPage("radar"));
     $("week-strip").addEventListener("click", e => {
       if (e.target.closest(".week-cell")) switchPage("days40");
-    });
-
-    $("btn-toggle-long").addEventListener("click", () => {
-      state.showLongRange = !state.showLongRange;
-      renderDays40();
     });
 
     let searchTimer = null;

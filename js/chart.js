@@ -2,9 +2,27 @@
 (function () {
   "use strict";
 
+  /* Eén palet voor ALLE grafieken — sluit aan op het Glass Sky-thema */
+  const PAL = {
+    grid: "rgba(37, 99, 235, 0.09)",
+    label: "#5b6b8c",
+    band: "rgba(59, 130, 246, 0.14)",
+    area: "rgba(59, 130, 246, 0.12)",
+    bar: "rgba(59, 130, 246, 0.45)",
+    barHot: "rgba(37, 99, 235, 0.6)",
+    tmaxTop: "#3b82f6", tmaxBottom: "#60a5fa", tmin: "#93c5fd",
+    sun: "#f59e0b", sunFill: "rgba(245, 158, 11, 0.16)",
+    track: "rgba(37, 99, 235, 0.18)", axis: "rgba(37, 99, 235, 0.10)",
+    font: '10px "Nunito", system-ui',
+  };
+
   function setupCanvas(canvas) {
     const dpr = window.devicePixelRatio || 1;
-    const width = canvas.parentElement.clientWidth - 2 || 600;
+    /* breedte: eerst zichtbare ouder, dan canvas zelf, anders nette fallback
+       (belangrijk: nooit negatief — dat drukte de grafiek in elkaar) */
+    const pw = canvas.parentElement ? canvas.parentElement.clientWidth : 0;
+    const cw = canvas.clientWidth || 0;
+    const width = pw > 20 ? pw - 2 : (cw > 20 ? cw : 640);
     const height = parseInt(canvas.getAttribute("height"), 10) || 180;
     canvas.width = width * dpr;
     canvas.height = height * dpr;
@@ -39,17 +57,16 @@
     const x = i => padL + (i / (points.length - 1)) * iw;
     const y = v => padT + (1 - (v - lo) / (hi - lo)) * ih;
 
-    const light = !!o.light;
-    const cGrid = light ? "#e2e8f0" : "rgba(143,163,191,0.15)";
-    const cLabel = light ? "#64748b" : "#8fa3bf";
-    const cBand = light ? "rgba(37,99,235,0.10)" : "rgba(14,165,233,0.14)";
-    const cMax = light ? "#2563eb" : "#f97316";
-    const cMin = light ? "#60a5fa" : "#38bdf8";
+    const cGrid = PAL.grid, cLabel = PAL.label, cBand = PAL.band, cMin = PAL.tmin;
+    const grad = ctx.createLinearGradient(0, padT, 0, padT + ih);
+    grad.addColorStop(0, PAL.tmaxTop);
+    grad.addColorStop(1, PAL.tmaxBottom);
+    const cMax = grad;
 
     /* gridlijnen */
     ctx.strokeStyle = cGrid;
     ctx.fillStyle = cLabel;
-    ctx.font = "10px system-ui";
+    ctx.font = PAL.font;
     ctx.lineWidth = 1;
     const steps = 4;
     for (let s = 0; s <= steps; s++) {
@@ -87,7 +104,9 @@
         if (!started) { ctx.moveTo(x(i), y(v)); started = true; } else ctx.lineTo(x(i), y(v));
       }
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
       ctx.stroke();
     };
     /* Neerslagstaven (24-uursweergave) */
@@ -99,7 +118,7 @@
         const p = points[i].precip || 0;
         if (p <= 0) continue;
         const bh = Math.max(3, (p / maxP) * ih * 0.35);
-        ctx.fillStyle = "rgba(96,165,250,0.45)";
+        ctx.fillStyle = PAL.bar;
         ctx.fillRect(x(i) - barW / 2, padT + ih - bh, barW, bh);
       }
     }
@@ -113,7 +132,7 @@
       ctx.lineTo(x(points.length - 1), padT + ih);
       ctx.lineTo(x(0), padT + ih);
       ctx.closePath();
-      ctx.fillStyle = light ? "rgba(37,99,235,0.08)" : "rgba(249,115,22,0.10)";
+      ctx.fillStyle = PAL.area;
       ctx.fill();
     }
 
@@ -153,7 +172,7 @@
       const p = hours[i].precip || 0;
       if (p <= 0) continue;
       const bh = (p / maxPrecip) * ih * 0.5;
-      ctx.fillStyle = "rgba(96,165,250,0.55)";
+      ctx.fillStyle = PAL.bar;
       ctx.fillRect(x(i) - barW / 2, padT + ih - bh, barW, bh);
     }
 
@@ -164,13 +183,18 @@
       const px = x(i), py = yT(hours[i].temp);
       i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
     }
-    ctx.strokeStyle = o.light ? "#2563eb" : "#f97316";
-    ctx.lineWidth = 2;
+    const grad = ctx.createLinearGradient(0, padT, 0, padT + ih);
+    grad.addColorStop(0, PAL.tmaxTop);
+    grad.addColorStop(1, PAL.tmaxBottom);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.stroke();
 
     /* labels */
     ctx.fillStyle = o.light ? "#64748b" : "#8fa3bf";
-    ctx.font = "10px system-ui";
+    ctx.font = PAL.font;
     const step = Math.ceil(hours.length / 8);
     for (let i = 0; i < hours.length; i += step) {
       ctx.fillText(hours[i].label || "", x(i) - 12, height - 8);
@@ -181,10 +205,7 @@
 
   /* Zonboog: zonsopgang tot zonsondergang met huidige zonnestand */
   function drawSunArc(canvas, riseMin, setMin, nowMin, opts) {
-    const dark = opts && opts.light === false;
-    const cTrack = dark ? "#3a4a63" : "#cbd5e1";
-    const cAxis = dark ? "#2b3a52" : "#e2e8f0";
-    const cLabel = dark ? "#9aabc2" : "#64748b";
+    const cTrack = PAL.track, cAxis = PAL.axis, cLabel = PAL.label;
     const { ctx, width, height } = setupCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
     if (riseMin == null || setMin == null || setMin <= riseMin) return;
@@ -214,19 +235,22 @@
     ctx.quadraticCurveTo(width / 2, padT - ih * 0.55, px, py);
     ctx.lineTo(px, baseY);
     ctx.closePath();
-    ctx.fillStyle = "rgba(245,158,11,0.12)";
+    ctx.fillStyle = PAL.sunFill;
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(px, py, 6, 0, Math.PI * 2);
-    ctx.fillStyle = "#f59e0b";
+    ctx.arc(px, py, 6.5, 0, Math.PI * 2);
+    const sg = ctx.createRadialGradient(px - 2, py - 2, 1, px, py, 7);
+    sg.addColorStop(0, "#fcd34d");
+    sg.addColorStop(1, PAL.sun);
+    ctx.fillStyle = sg;
     ctx.fill();
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.fillStyle = cLabel;
-    ctx.font = "10px system-ui";
+    ctx.font = PAL.font;
     ctx.fillText("0 uur", padX, height - 6);
     const lbl = Math.round((setMin - riseMin) / 60 * 10) / 10 + " uur";
     ctx.fillText(lbl, width / 2 - 14, height - 6);

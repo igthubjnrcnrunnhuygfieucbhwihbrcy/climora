@@ -19,13 +19,16 @@
       dragging: !mini,
       scrollWheelZoom: false,
       doubleClickZoom: !mini,
-    }).setView([lat, lon], zoom || 7);
+      /* RainViewer-radar ondersteunt zoom 0–15; de kaart kan dus niet verder */
+      minZoom: 3,
+      maxZoom: 15,
+    }).setView([lat, lon], Math.min(zoom || 7, 15));
 
     const inst = { map, radarLayer: null, timer: null, frames: [], data: null, idx: 0, playing: false };
     instances.set(elementId, inst);
 
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 12,
+      maxZoom: 19,
       className: "osm-tiles",
     }).addTo(map);
 
@@ -108,7 +111,11 @@
     const isNowcast = f.kind === "nowcast" || (f.time > Date.now() / 1000);
     const url = `${inst.data.host}${f.path}/256/{z}/{x}/{y}/4/1_1.png`;
     if (inst.radarLayer) inst.map.removeLayer(inst.radarLayer);
-    inst.radarLayer = L.tileLayer(url, { opacity: isNowcast ? 0.55 : 0.8, maxZoom: 12 }).addTo(inst.map);
+    inst.radarLayer = L.tileLayer(url, {
+      opacity: isNowcast ? 0.55 : 0.8,
+      maxNativeZoom: 15,   /* boven 15 schaalt Leaflet netjes op i.p.v. foute tegels */
+      maxZoom: 15,
+    }).addTo(inst.map);
     const el = document.getElementById("radar-time");
     if (el) {
       const t = new Date(f.time * 1000);
