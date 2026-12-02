@@ -1,0 +1,228 @@
+/* ══════════════════════════════════════════════════════════════════
+   ClimoraWeather — Thema v4 "Glass Sky"
+   Matglas-kaarten · hemelblauw→lavendel · ronde letters · animaties
+   Wordt als LAATSTE stylesheet geladen en mag alles overrulen.
+   ══════════════════════════════════════════════════════════════════ */
+
+:root {
+  --radius: 20px;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --shadow-soft: 0 2px 6px rgba(30, 64, 175, 0.05), 0 16px 40px rgba(30, 64, 175, 0.10);
+  --shadow-lift: 0 4px 10px rgba(30, 64, 175, 0.08), 0 24px 56px rgba(30, 64, 175, 0.16);
+  --font-round: "Nunito", ui-rounded, "SF Pro Rounded", "Varela Round", "Segoe UI", system-ui, sans-serif;
+}
+
+/* ── Achtergrond: hemelblauw → lavendel, met zwevende kleurbellen ── */
+body {
+  font-family: var(--font-round);
+  background: linear-gradient(180deg, #cde7ff 0px, #f7f4ff 520px, #f7f4ff 100%) fixed !important;
+  color: #2a2f45;
+}
+
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.5;
+  pointer-events: none;
+}
+body::before {
+  width: 480px; height: 480px;
+  left: -140px; top: 12%;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.35), transparent 70%);
+  animation: drift 26s ease-in-out infinite alternate;
+}
+body::after {
+  width: 560px; height: 560px;
+  right: -180px; top: 40%;
+  background: radial-gradient(circle, rgba(96, 165, 250, 0.4), transparent 70%);
+  animation: drift 32s ease-in-out infinite alternate-reverse;
+}
+#app-root { position: relative; z-index: 1; }
+@keyframes drift {
+  from { transform: translate(0, 0) scale(1); }
+  to   { transform: translate(60px, -40px) scale(1.15); }
+}
+
+/* ── Matglas-kaarten ── */
+.card {
+  background: var(--glass) !important;
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(255, 255, 255, 0.75) !important;
+  border-radius: var(--radius);
+}
+.card:hover { box-shadow: var(--shadow-lift), inset 0 1px 0 rgba(255, 255, 255, 0.8) !important; }
+
+.topbar {
+  background: rgba(255, 255, 255, 0.55) !important;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 4px 24px rgba(30, 64, 175, 0.08);
+}
+
+/* ── Navigatie: glaspills met gloeiende actieve tab ── */
+.nav-tab {
+  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 2px 8px rgba(30, 64, 175, 0.06);
+  font-family: var(--font-round);
+}
+.nav-tab:hover { background: rgba(255, 255, 255, 0.85); transform: translateY(-1px); }
+.nav-tab.active {
+  background: linear-gradient(135deg, #3b82f6, #2563eb) !important;
+  color: #fff !important;
+  border-color: transparent;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* ── Hero: zwevend icoon + schuine lichtgloed ── */
+.hero-icon svg { animation: float 5s ease-in-out infinite; }
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50%      { transform: translateY(-7px) rotate(1.5deg); }
+}
+.hero-card {
+  box-shadow: 0 18px 50px rgba(30, 64, 175, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+.hero-card::before {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, 0.14) 50%, transparent 58%);
+  animation: sheen 8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes sheen {
+  0%   { transform: translateX(-35%); }
+  55%, 100% { transform: translateX(35%); }
+}
+.hd-live {
+  position: relative;
+  overflow: hidden;
+}
+.hd-live::after {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  animation: blink-sweep 2.6s ease-in-out infinite;
+}
+@keyframes blink-sweep {
+  0% { left: -45%; } 100% { left: 110%; }
+}
+
+/* ── Chips en tegels: extra kleur ── */
+.chip {
+  background: rgba(255, 255, 255, 0.22) !important;
+  border-color: rgba(255, 255, 255, 0.4) !important;
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+#overview-grid > .card:nth-child(1) { background: linear-gradient(150deg, rgba(254, 243, 199, 0.8), rgba(255, 255, 255, 0.55)) !important; }
+#overview-grid > .card:nth-child(2) { background: linear-gradient(150deg, rgba(219, 234, 254, 0.8), rgba(255, 255, 255, 0.55)) !important; }
+#overview-grid > .card:nth-child(3) { background: linear-gradient(150deg, rgba(209, 250, 229, 0.8), rgba(255, 255, 255, 0.55)) !important; }
+#overview-grid > .card:nth-child(4) { background: linear-gradient(150deg, rgba(254, 226, 226, 0.8), rgba(255, 255, 255, 0.55)) !important; }
+#overview-grid > .card { backdrop-filter: blur(14px) saturate(160%); }
+
+.air-card .air-item {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 2px 8px rgba(30, 64, 175, 0.06);
+}
+
+/* ── Week en uurstrips: glas-tegels met speelse hover ── */
+.week-cell {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 2px 10px rgba(30, 64, 175, 0.07);
+}
+.week-cell:hover {
+  background: rgba(255, 255, 255, 0.9) !important;
+  transform: translateY(-4px) scale(1.03) !important;
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.18) !important;
+}
+.hour-cell:hover { background: rgba(255, 255, 255, 0.9); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.14); }
+
+/* ── Knoppen ── */
+.btn-primary {
+  background: linear-gradient(135deg, #3b82f6, #2563eb) !important;
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+.btn-primary:hover { transform: translateY(-2px) scale(1.02); }
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 3px 12px rgba(30, 64, 175, 0.1);
+}
+.btn-secondary:hover { background: #fff; transform: translateY(-2px); }
+
+/* ── Banners en cookiebar: glas ── */
+.error-banner, .warnings, .cookie-notice, .search-results {
+  background: rgba(255, 255, 255, 0.8) !important;
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 0 12px 36px rgba(30, 64, 175, 0.16) !important;
+}
+.warnings.code-rood { background: rgba(254, 226, 226, 0.9) !important; }
+.warnings.code-oranje { background: rgba(255, 237, 213, 0.9) !important; }
+
+/* ── Entrances: zachte rise bij laden & paginawissel ── */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+.page > .card, .page > .grid-2 > *, .page > .grid-4 > *, .hero-card, .section-title {
+  animation: rise 0.55s cubic-bezier(0.22, 0.9, 0.36, 1) both;
+}
+.page > .grid-2 > *:nth-child(2), .page > .grid-4 > *:nth-child(2) { animation-delay: 0.07s; }
+.page > .grid-4 > *:nth-child(3) { animation-delay: 0.14s; }
+.page > .grid-4 > *:nth-child(4) { animation-delay: 0.21s; }
+.page > .card:nth-of-type(2), .page > .grid-2 + .card { animation-delay: 0.1s; }
+.page > .card:nth-of-type(3) { animation-delay: 0.18s; }
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+.hour-cell, .nc-cell, .week-cell {
+  animation: pop 0.4s ease both;
+}
+.hour-cell:nth-child(-n+8) { animation-delay: calc(var(--i, 0) * 0.02s); }
+
+/* Dagrijen 40 dagen: zachte slide */
+.d-row { animation: pop 0.35s ease both; }
+
+/* Q-badges: zachte puls */
+.q-badge { animation: pop 0.4s ease both; }
+
+/* Canvas-grafieken: fade-in */
+canvas { animation: rise 0.6s ease both; }
+
+/* ── Scrollbalkjes in strips: zacht blauw ── */
+.hscroll::-webkit-scrollbar-thumb { background: rgba(37, 99, 235, 0.3); border-radius: 999px; }
+.hscroll::-webkit-scrollbar-track { background: transparent; }
+
+/* ── Footer wat lichter ── */
+.footer { color: #4b5568; }
+
+/* ── Toegankelijkheid: minder beweging op verzoek ── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  body::before, body::after { display: none; }
+}
