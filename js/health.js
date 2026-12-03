@@ -54,12 +54,12 @@
       ["RainViewer", "https://api.rainviewer.com/public/weather-maps.json"],
       ["OpenRouter", "https://openrouter.ai/api/v1/models"],
     ];
-    const results = await Promise.allSettled(endpoints.map(async ([name, url]) => {
+    const results = await Promise.allSettled(endpoints.map(async ([, url]) => {
       const r = await fetch(url, { method: "GET" });
-      return [name, r.status];
+      return r.status;
     }));
-    const apiLines = results.map(r => r.status === "fulfilled" ? `${r.value[0]}: ${r.value[1]}` : `${r.value && r.value.reason ? r.value[0] : "?"}: fout`);
-    const allUp = results.every(r => r.status === "fulfilled" && r.value[1] < 500);
+    const apiLines = results.map((r, i) => r.status === "fulfilled" ? `${endpoints[i][0]}: ${r.value}` : `${endpoints[i][0]}: fout`);
+    const allUp = results.every(r => r.status === "fulfilled" && r.value < 500);
     add("api", allUp, apiLines.join(" · "));
 
     /* 6. Modelstatus van deze sessie */
