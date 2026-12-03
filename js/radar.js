@@ -15,7 +15,7 @@
     const mini = elementId === "radar-mini";
     const map = L.map(el, {
       zoomControl: !mini,
-      attributionControl: false,
+      attributionControl: !mini,
       dragging: !mini,
       scrollWheelZoom: false,
       doubleClickZoom: !mini,
@@ -30,6 +30,7 @@
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       className: "osm-tiles",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
 
     L.circleMarker([lat, lon], {
@@ -115,6 +116,7 @@
       opacity: isNowcast ? 0.55 : 0.8,
       maxNativeZoom: 15,   /* boven 15 schaalt Leaflet netjes op i.p.v. foute tegels */
       maxZoom: 15,
+      attribution: '<a href="https://www.rainviewer.com/">RainViewer</a>',
     }).addTo(inst.map);
     const el = document.getElementById("radar-time");
     if (el) {
