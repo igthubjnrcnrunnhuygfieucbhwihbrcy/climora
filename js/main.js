@@ -765,7 +765,7 @@
           const box = $("search-results");
           if (!results.length) { box.innerHTML = `<div class="search-result muted">${escapeHtml(I18N().t("search_no_results"))}</div>`; show("search-results", true); return; }
           box.innerHTML = results.map(r =>
-            `<div class="search-result" data-lat="${r.lat}" data-lon="${r.lon}" data-name="${escapeHtml(r.name)}" data-country="${escapeHtml(r.country || "")}" data-cc="${r.countryCode || ""}"><span><strong>${escapeHtml(r.name)}</strong></span><span class="muted small">${escapeHtml([r.admin1, r.country].filter(Boolean).join(", "))}</span></div>`
+            `<div class="search-result" data-lat="${escapeHtml(r.lat)}" data-lon="${escapeHtml(r.lon)}" data-name="${escapeHtml(r.name)}" data-country="${escapeHtml(r.country || "")}" data-cc="${escapeHtml(r.countryCode || "")}"><span><strong>${escapeHtml(r.name)}</strong></span><span class="muted small">${escapeHtml([r.admin1, r.country].filter(Boolean).join(", "))}</span></div>`
           ).join("");
           show("search-results", true);
         } catch {
@@ -778,10 +778,13 @@
     $("search-results").addEventListener("click", e => {
       const item = e.target.closest(".search-result");
       if (!item || !item.dataset.lat) return;
+      const lat = parseFloat(item.dataset.lat);
+      const lon = parseFloat(item.dataset.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
       show("search-results", false);
       show("search-panel", false);
       $("search-input").value = "";
-      saveLocation({ lat: parseFloat(item.dataset.lat), lon: parseFloat(item.dataset.lon), name: item.dataset.name, country: item.dataset.country, countryCode: item.dataset.cc });
+      saveLocation({ lat, lon, name: item.dataset.name, country: item.dataset.country, countryCode: item.dataset.cc });
       loadWeather();
     });
 
