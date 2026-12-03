@@ -289,11 +289,23 @@
   }
 
   /* ── RainViewer (radar) ────────────────────────────── */
+  /* De tile-host komt uit externe JSON. Alleen HTTPS-hosts binnen
+   * rainviewer.com accepteren, zodat een gemanipuleerd antwoord de radar
+   * niet naar een willekeurige derde partij kan laten wijzen. */
+  function safeRadarHost(raw) {
+    try {
+      const u = new URL(String(raw || ""));
+      if (u.protocol === "https:" && /(^|\.)rainviewer\.com$/i.test(u.hostname)) return u.origin;
+    } catch { /* val terug op de standaardhost */ }
+    return "https://tilecache.rainviewer.com";
+  }
+
   async function fetchRadarFrames() {
     const d = await jfetch("https://api.rainviewer.com/public/weather-maps.json");
     const past = ((d.radar && d.radar.past) || []).map(f => ({ ...f, kind: "past" }));
     const nowcast = ((d.radar && d.radar.nowcast) || []).slice(0, 2).map(f => ({ ...f, kind: "nowcast" }));
-    return { host: `https://${d.host || "tilecache.rainviewer.com"}`.replace("https://https://", "https://"), frames: past.concat(nowcast) };
+    const frames = past.concat(nowcast).filter(f => typeof f.path === "string" && /^\/v2\/radar\/[A-Za-z0-9_-]+$/.test(f.path));
+    return { host: safeRadarHost(d.host), frames };
   }
 
 
