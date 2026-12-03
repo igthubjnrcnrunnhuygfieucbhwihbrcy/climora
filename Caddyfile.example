@@ -19,8 +19,11 @@ climora.example.nl, www.climora.example.nl, nl.climora.example.com, en.climora.e
 	rewrite /voorwaarden  /voorwaarden.html
 
 	header {
-		Strict-Transport-Security "max-age=31536000"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; img-src 'self' data: https: blob:; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://seasonal-api.open-meteo.com https://api.met.no https://api.bigdatacloud.net https://get.geojs.io https://ipapi.co https://nominatim.openstreetmap.org https://api.allorigins.win https://api.rainviewer.com https://tilecache.rainviewer.com https://openrouter.ai; font-src 'self' https://fonts.gstatic.com; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests"
 	}
 }
