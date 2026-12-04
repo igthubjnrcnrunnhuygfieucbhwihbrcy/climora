@@ -322,11 +322,12 @@
     try { await Captain().verifyAndLearn(locKey, loc.lat, loc.lon); weights = Captain().computeWeights(locKey).weights; } catch { /* leren mag nooit breken */ }
     try { Captain().recordPredictions(locKey, state.rawModels || []); } catch { /* negeer */ }
 
-    const [airRes, warningsRes, circRes, seasonRes] = await Promise.allSettled([
+    const [airRes, warningsRes, circRes, seasonRes, archiveRes] = await Promise.allSettled([
       API().fetchAirQuality(loc.lat, loc.lon),
       API().fetchWarnings(loc.countryCode),
       API().fetchCirculation(),
       API().fetchSeasonal(loc.lat, loc.lon),
+      API().fetchArchive(loc.lat, loc.lon),
     ]);
     if (token !== state.locToken) return;
     state.air = airRes.status === "fulfilled" ? airRes.value : null;
@@ -336,7 +337,8 @@
 
     let brainArchive = null;
     try {
-      const archive = await API().fetchArchive(loc.lat, loc.lon);
+      if (archiveRes.status !== "fulfilled") throw new Error("archief onbeschikbaar");
+      const archive = archiveRes.value;
       if (token !== state.locToken) return;
       brainArchive = archive;
       const profile = Caelia().buildClimateProfile(archive);

@@ -275,17 +275,20 @@
   }
 
   /* ══ CAELIA v9 Neural Brain — echt neuraal netwerk (port van neuralForecast.js) ══
-     1. LEREN: traint op ~4 jaar meetdata hoe weerpatronen doorwerken.
+     1. LEREN: traint op 12 jaar echte meetdata (Open-Meteo-archief) hoe weerpatronen doorwerken.
      2. DENKEN: 3 denkpasses per dag + pass 4 (fysische kennis via ClimoraKnowledge).
      3. LEREN DOOR: warm start — gewichten blijven in localStorage per locatie. */
 
-  const SIZES = [12, 32, 24, 2];
+  /* v10: breder net (14 invoerkenmerken), 12 jaar echte meetdata, momentum-leren */
+  const BRAIN_VERSION = "v10";
+  const SIZES = [14, 48, 32, 2];
   const HORIZONS = [1, 2, 3, 5, 7, 10, 14, 21, 30, 40];
   const FEATURE_NAMES = [
     "de seizoenspositie", "de seizoenspositie", "de voorspelhorizon",
     "de warmte van gisteren", "de warmte van 2 dagen terug", "de warmte van 3 dagen terug",
     "de week-persistentie", "de temperatuurtrend", "de nachttemperatuur",
     "de neerslaghistorie", "de windhistorie", "de langere persistentie",
+    "de luchtdruktrend", "de zonneschijn-afwijking",
   ];
 
   function toDayList(archive) {
@@ -298,6 +301,8 @@
         tmin: d.temperature_2m_min ? d.temperature_2m_min[i] : null,
         precip: d.precipitation_sum ? d.precipitation_sum[i] : null,
         wind: d.wind_speed_10m_max ? d.wind_speed_10m_max[i] : null,
+        pressure: d.pressure_msl ? d.pressure_msl[i] : null,
+        sun: d.sunshine_duration ? d.sunshine_duration[i] / 3600 : null,
       });
     }
     return days.filter(x => x.tmax != null && x.tmin != null);
@@ -305,7 +310,7 @@
 
   /* Klimatologie met cache en z-score (±5 dagen venster) */
   function buildClim(days) {
-    const byDoy = Array.from({ length: 368 }, () => ({ tmax: [], tmin: [], precip: [], wind: [] }));
+    const byDoy = Array.from({ length: 368 }, () => ({ tmax: [], tmin: [], precip: [], wind: [], pressure: [], sun: [] }));
     for (const d of days) {
       const doy = dayOfYear(d.date);
       const b = byDoy[Math.min(366, doy)];
@@ -313,6 +318,8 @@
       if (d.tmin != null) b.tmin.push(d.tmin);
       if (d.precip != null) b.precip.push(d.precip);
       if (d.wind != null) b.wind.push(d.wind);
+      if (d.pressure != null) b.pressure.push(d.pressure);
+      if (d.sun != null) b.sun.push(d.sun);
     }
     const cache = new Map();
     const stats = (doy, field) => {
@@ -367,6 +374,13 @@
     for (let k = 1; k <= 3; k++) windSum += zAt(k, "wind");
     let biweekSum = 0;
     for (let k = 8; k <= 14; k++) biweekSum += zAt(k);
+    /* synoptiek: luchtdruktrend over 2 dagen (daling = slecht weer nadert) */
+    const pNow = zAt(1, "pressure"), pPrev = zAt(3, "pressure");
+    const pressureTrend = (pNow - pPrev) / 2;
+    /* zonneschijn-afwijking (3-daags gemiddelde): bewolking-signal */
+    let sunSum = 0, sunN = 0;
+    for (let k = 1; k <= 3; k++) sunSum += zAt(k, "sun"), sunN++;
+    const sunAnom = sunN ? sunSum / sunN : 0;
 
     return [
       Math.sin(2 * Math.PI * doyT / 365.25),
@@ -379,6 +393,8 @@
       Math.log1p(Math.max(0, rainSum)) / 2,
       windSum / 3,
       biweekSum / 7,
+      Math.max(-2, Math.min(2, pressureTrend)),
+      Math.max(-2, Math.min(2, sunAnom)),
     ];
   }
 
@@ -418,6 +434,7 @@
       const f = buildFeatures(series, anchorIdx, horizon, clim);
       if (!f) return day;
       const out = net.predict(f);
+      if (!Number.isFinite(out[0]) || !Number.isFinite(out[1])) return day; /* brein zwijgt i.p.v. onzin */
       const nT = clim.stats(dayOfYear(day.date), "tmax");
       const nM = clim.stats(dayOfYear(day.date), "tmin");
       const isAI = day.source === "caelia";
@@ -635,12 +652,13 @@
             dhNext = new Array(H).fill(0);
             for (let j = 0; j < H; j++) for (let k = 0; k < H; k++) dhNext[k] += whh[j][k] * dz[j];
           }
+          const clip = v => Math.max(-1, Math.min(1, v));
           for (let j = 0; j < H; j++) {
-            bh[j] -= LR * dBh[j];
-            for (let k = 0; k < IN; k++) wxh[j][k] -= LR * dWxh[j][k];
-            for (let k = 0; k < H; k++) whh[j][k] -= LR * dWhh[j][k];
+            bh[j] -= LR * clip(dBh[j]);
+            for (let k = 0; k < IN; k++) wxh[j][k] -= LR * clip(dWxh[j][k]);
+            for (let k = 0; k < H; k++) whh[j][k] -= LR * clip(dWhh[j][k]);
           }
-          for (let o = 0; o < OUTD; o++) { by[o] -= LR * dBy[o]; for (let j = 0; j < H; j++) why[o][j] -= LR * dWhy[o][j]; }
+          for (let o = 0; o < OUTD; o++) { by[o] -= LR * clip(dBy[o]); for (let j = 0; j < H; j++) why[o][j] -= LR * clip(dWhy[o][j]); }
         }
       }
     };
@@ -657,6 +675,10 @@
     };
 
     try { train(); } catch { return { ready: false }; }
+    const finite = w => Number.isFinite(w);
+    const weightsOk = wxh.every(r => r.every(finite)) && whh.every(r => r.every(finite)) &&
+      why.every(r => r.every(finite)) && bh.every(finite) && by.every(finite);
+    if (!weightsOk) return { ready: false }; /* ontplofte training: RNN zwijgt */
 
     /* validatie-RMSE op laatste sequenties */
     let sq = 0, cnt = 0;
@@ -671,7 +693,8 @@
       if (!tg) continue;
       sq += (out[0] - tg[0]) ** 2; cnt++;
     }
-    const rmse = cnt ? Math.sqrt(sq / cnt) : null;
+    const rmse = cnt && Number.isFinite(sq) ? Math.sqrt(sq / cnt) : null;
+    if (rmse == null || !Number.isFinite(rmse)) return { ready: false };
 
     /* doorrollen vanaf de laatste 8 waarnemingsdagen over 40 dagen */
     const anchor = recentObs.length - 1;
@@ -685,6 +708,7 @@
     const forecastZ = [];
     for (let i = 1; i <= 40; i++) {
       const out = why.map((w, o) => w.reduce((s2, wi, j) => s2 + wi * h[j], by[o]));
+      if (!Number.isFinite(out[0]) || !Number.isFinite(out[1])) return { ready: false };
       forecastZ.push({ step: i, zTmax: out[0], zTmin: out[1] });
       /* zelf-terugkoppeling: voorspelde z als volgende invoer (persistente neerslag/wind vervagen) */
       h = step([out[0], out[1], 0.1, 0, out[0]], h);
@@ -715,7 +739,7 @@
       /* 2. RNN-sequentie-outlook (groeit mee met de horizon, max 0,15 gewicht) */
       if (rnn && rnn.ready && horizon >= 1) {
         const step = rnn.forecastZ[Math.min(39, horizon - 1)];
-        if (step) {
+        if (step && Number.isFinite(step.zTmax) && Number.isFinite(step.zTmin)) {
           const wR = Math.min(0.15, 0.04 + horizon * 0.004);
           const nT = clim.stats(dayOfYear(day.date), "tmax");
           const nM = clim.stats(dayOfYear(day.date), "tmin");
@@ -723,6 +747,7 @@
           if (nM.mean != null) tmin += Math.max(-3, Math.min(3, step.zTmin * nM.std)) * wR;
         }
       }
+      if (!Number.isFinite(tmax) || !Number.isFinite(tmin)) return day; /* nooit NaN tonen */
       if (tmax === day.tmax && tmin === day.tmin) return day;
       return { ...day, tmax: Math.round(tmax * 10) / 10, tmin: Math.round(tmin * 10) / 10, _second: true };
     });
@@ -751,13 +776,13 @@
 
     const clim = buildClim(days);
 
-    /* ~4 jaar meetdata voor training (net als het origineel) */
-    const trainDays = days.slice(-(4 * 365));
+    /* 12 jaar echte meetdata (Open-Meteo-archief/ERA5) voor training */
+    const trainDays = days.slice(-(12 * 365));
     const ds = buildTrainingSet(trainDays, clim);
     if (ds.inputs.length < 300) return say({ phase: "unavailable" });
 
     const net = new Neural.MLP(SIZES, 2024);
-    const key = "caelia_brain_" + Number(lat).toFixed(2) + "_" + Number(lon).toFixed(2);
+    const key = "caelia_brain_" + BRAIN_VERSION + "_" + Number(lat).toFixed(2) + "_" + Number(lon).toFixed(2);
     let warm = Neural.loadWeights(net, key);
     let warmKind = warm ? "lokaal" : null;
     /* Federatie: geen lokale warm start? Dan de collectieve gewichten van
@@ -801,15 +826,22 @@
         Neural.saveWeights(net, key);
         try { if (window.ClimoraFederate) window.ClimoraFederate.donate(lat, lon, net, 1); } catch { /* negeer */ }
 
-        let sq = 0, cnt = 0;
-        const step = Math.max(1, Math.floor(ds.inputs.length / 150));
-        for (let i = 0; i < ds.inputs.length; i += step) {
-          const out = net.predict(ds.inputs[i]);
-          sq += (out[0] - ds.outputs[i][0]) ** 2;
-          cnt++;
-        }
-        const rmseZ = cnt ? Math.sqrt(sq / cnt) : 0.8;
+        /* Validatie op de meest recente 15% patronen (eerlijkere fout) */
+        const valStart = Math.floor(ds.inputs.length * 0.85);
+        const evalSet = (from, to) => {
+          let sq = 0, cnt = 0;
+          const step = Math.max(1, Math.floor((to - from) / 150));
+          for (let i = from; i < to; i += step) {
+            const out = net.predict(ds.inputs[i]);
+            sq += (out[0] - ds.outputs[i][0]) ** 2;
+            cnt++;
+          }
+          return cnt ? Math.sqrt(sq / cnt) : 0.8;
+        };
+        const rmseZ = evalSet(0, valStart);
+        const valZ = evalSet(valStart, ds.inputs.length);
         const rmseC = Math.round(rmseZ * avgStd * 10) / 10;
+        const valC = Math.round(valZ * avgStd * 10) / 10;
 
         say({ phase: "refining", progress: 0.72 });
 
@@ -833,6 +865,7 @@
           weights: countWeights(SIZES),
           patterns: ds.inputs.length,
           rmseC,
+          rmseValidationC: valC,
           warmKind,
           warmStart: warm,
           sessions: (meta.sessions || 0) + 1,

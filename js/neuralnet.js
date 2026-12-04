@@ -28,6 +28,18 @@
           Array.from({ length: sizes[l] }, () => (rng() * 2 - 1) * scale)));
         this.B.push(new Array(sizes[l + 1]).fill(0));
       }
+      this._vW = null;
+      this._vB = null;
+    }
+
+    /* Snelheid (momentum): herschalen of resetten als de vorm verandert */
+    _ensureVelocity() {
+      const ok = this._vW && this._vW.length === this.W.length &&
+        this._vW.every((m, l) => m.length === this.W[l].length && m[0].length === this.W[l][0].length);
+      if (!ok) {
+        this._vW = this.W.map(m => m.map(r => r.map(() => 0)));
+        this._vB = this.B.map(b => b.map(() => 0));
+      }
     }
 
     forward(x) {
@@ -59,6 +71,9 @@
       const gW = this.W.map(m => m.map(r => r.map(() => 0)));
       const gB = this.B.map(b => b.map(() => 0));
       let loss = 0;
+
+      this._ensureVelocity();
+      const mom = 0.9;
 
       for (const { input, target } of batch) {
         const acts = this.forward(input);
@@ -92,9 +107,15 @@
       const n = batch.length;
       for (let l = 0; l < L; l++) {
         for (let i = 0; i < this.W[l].length; i++) {
-          this.B[l][i] -= (lr * gB[l][i]) / n;
-          const row = this.W[l][i], gRow = gW[l][i];
-          for (let j = 0; j < row.length; j++) row[j] -= (lr * gRow[j]) / n;
+          const vB = mom * this._vB[l][i] - (lr * gB[l][i]) / n;
+          this._vB[l][i] = vB;
+          this.B[l][i] += vB;
+          const row = this.W[l][i], gRow = gW[l][i], vRow = this._vW[l][i];
+          for (let j = 0; j < row.length; j++) {
+            const v = mom * vRow[j] - (lr * gRow[j]) / n;
+            vRow[j] = v;
+            row[j] += v;
+          }
         }
       }
       return loss / (n * outDim);
@@ -154,8 +175,16 @@
     try {
       const raw = JSON.parse(localStorage.getItem(key) || "null");
       if (!raw || !raw.W || !raw.B || raw.W.length !== net.W.length) return false;
+      for (let l = 0; l < raw.W.length; l++) {
+        if (raw.W[l].length !== net.W[l].length) return false;
+        for (let i = 0; i < raw.W[l].length; i++) {
+          if (raw.W[l][i].length !== net.W[l][i].length) return false;
+        }
+      }
       net.W = raw.W;
       net.B = raw.B;
+      net._vW = null;
+      net._vB = null;
       return true;
     } catch { return false; }
   }
