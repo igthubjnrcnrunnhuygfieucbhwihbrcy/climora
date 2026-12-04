@@ -217,6 +217,40 @@ canvas { animation: rise 0.6s ease both; }
 /* ── Footer wat lichter ── */
 .footer { color: #4b5568; }
 
+/* ── Zeldzaamheidspoort (SoulSwarm-doctrine: spreken alleen als de wiskunde het eist)
+      en bronraad-afwijkingen: glaspillen in de merkstijl ── */
+.hero-rarity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  margin: 0.55em 0 0;
+  padding: 0.38em 0.9em;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  animation: rise 0.6s ease both;
+}
+.hero-rarity.warm {
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #92400e;
+  box-shadow: 0 2px 12px rgba(245, 158, 11, 0.12);
+}
+.hero-rarity.cold {
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(37, 99, 235, 0.32);
+  color: #1e40af;
+  box-shadow: 0 2px 12px rgba(37, 99, 235, 0.12);
+}
+.model-devs {
+  margin: 0.7em 0.2em 0;
+  font-size: 0.8rem;
+  color: #7a869c;
+  animation: rise 0.6s ease both;
+}
+#footer-fresh { font-size: 0.8rem; opacity: 0.85; }
+
 /* ── Toegankelijkheid: minder beweging op verzoek ── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

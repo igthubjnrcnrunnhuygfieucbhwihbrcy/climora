@@ -5,12 +5,63 @@
   "use strict";
 
   const TIMEOUT = 12000;
+  const CACHE_PREFIX = "climora:cache:";
+  const CACHE_MAX = 40;
+  const inflight = new Map(); /* dubbele gelijktijdige requests delen één netwerkcall */
+  let fromCache = false;      /* laaste response kwam uit de offline-cache */
+
+  function cacheGet(url, maxAgeMs) {
+    try {
+      const raw = localStorage.getItem(CACHE_PREFIX + url);
+      if (!raw) return null;
+      const hit = JSON.parse(raw);
+      if (!hit || Date.now() - hit.t > maxAgeMs) return null;
+      return hit.data;
+    } catch { return null; }
+  }
+
+  function cacheSet(url, data) {
+    try {
+      localStorage.setItem(CACHE_PREFIX + url, JSON.stringify({ t: Date.now(), data }));
+      /* Houd de cache compact: gooien de oudste helft weg bij overschrijding */
+      const keys = Object.keys(localStorage).filter(k => k.startsWith(CACHE_PREFIX));
+      if (keys.length > CACHE_MAX) {
+        const items = keys.map(k => {
+          try { return { k, t: JSON.parse(localStorage.getItem(k)).t }; } catch { return { k, t: 0 }; }
+        }).sort((a, b) => a.t - b.t);
+        for (let i = 0; i < Math.ceil(items.length / 2); i++) localStorage.removeItem(items[i].k);
+      }
+    } catch { /* quota vol of geblokkeerd: negeer */ }
+  }
 
   async function jfetch(url, opts) {
-    const res = await fetch(url, Object.assign({ signal: AbortSignal.timeout(TIMEOUT) }, opts || {}));
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
-    return res.json();
+    const cacheable = !opts; /* alleen kale GET's cachen */
+    if (cacheable && inflight.has(url)) return inflight.get(url);
+    const p = (async () => {
+      try {
+        const res = await fetch(url, Object.assign({ signal: AbortSignal.timeout(TIMEOUT) }, opts || {}));
+        if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+        const data = await res.json();
+        fromCache = false;
+        if (cacheable) cacheSet(url, data);
+        return data;
+      } catch (err) {
+        /* Netwerkstoring: val terug op de laatste bekende goede data (max 24 uur oud).
+           Les uit de HFT-praktijk: beschikbaarheid gaat vóór perfectie. */
+        if (cacheable) {
+          const stale = cacheGet(url, 24 * 3600 * 1000);
+          if (stale != null) { fromCache = true; return stale; }
+        }
+        throw err;
+      } finally {
+        if (cacheable) inflight.delete(url);
+      }
+    })();
+    if (cacheable) inflight.set(url, p);
+    return p;
   }
+
+  function wasFromCache() { return fromCache; }
 
   /* ── Geografie ─────────────────────────────────────── */
   async function geocodeSearch(query, count) {
@@ -342,7 +393,7 @@
   }
 
   window.ClimoraAPI = {
-    jfetch, geocodeSearch, reverseGeocode, ipLocate, gpsLocate,
+    jfetch, wasFromCache, geocodeSearch, reverseGeocode, ipLocate, gpsLocate,
     OM_MODELS, fetchOmModel, fetchMetNo, fetchHourly, fetchMinutely15, fetchAirQuality,
     fetchArchive, fetchPastActuals, fetchWarnings, fetchRadarFrames, fetchCirculation, fetchSeasonal,
   };

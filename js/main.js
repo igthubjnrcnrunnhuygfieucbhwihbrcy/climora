@@ -199,6 +199,22 @@
     }
     state.daily = daily;
 
+    /* Bronraad (SoulSwarm-doctrine): elke bron tegen haar eigen normaal én tegen
+       de groep. Alleen spreken als een bron ≥ 2°C afwijkt van de groepsmédiaan;
+       alles daaronder is bewuste stilte. */
+    state.modelDevs = (() => {
+      const vals = models.map(m => ({ id: m.modelId, v: m.daily && m.daily.temperature_2m_max ? m.daily.temperature_2m_max[0] : null }))
+        .filter(x => x.v != null);
+      if (vals.length < 3) return [];
+      const sorted = vals.map(x => x.v).sort((a, b) => a - b);
+      const med = sorted[Math.floor(sorted.length / 2)];
+      return vals
+        .map(x => ({ id: x.id, dev: Math.round((x.v - med) * 10) / 10 }))
+        .filter(x => Math.abs(x.dev) >= 2)
+        .sort((a, b) => Math.abs(b.dev) - Math.abs(a.dev));
+    })();
+    state.lastLoaded = new Date().toISOString();
+
     setLoadingStep("load_longterm");
     let brainArchive = null;
     try {
@@ -309,6 +325,39 @@
     const feelsNow = current && current.feelsLike != null ? current.feelsLike : d0.tmax != null && d0.tmin != null ? (d0.tmax + d0.tmin) / 2 : null;
     $("hero-feels").textContent = feelsNow != null ? I18N().t("feels_temp", { v: `${u.temp(feelsNow)}${u.tempUnit}` }) : "";
     $("hero-desc").textContent = I18N().weatherLabel(heroCode);
+
+    /* Zeldzaamheidspoort: spreek alleen als de wiskunde het eist.
+     Z-score van vandaag t.o.v. het 40-jarig klimaatgemiddelde (eigen archief). */
+    const rar = $("hero-rarity");
+    if (rar) {
+      const prof = state.caeliaProfile;
+      const doy = prof && d0 ? dayOfYearNum(d0.date) : null;
+      const p = prof && doy != null ? prof[doy] : null;
+      const z = p && p.tmaxStd > 0 && d0.tmax != null ? (d0.tmax - p.tmaxMean) / p.tmaxStd : null;
+      if (z != null && Math.abs(z) >= 1.5) {
+        const zs = (z > 0 ? "+" : "−") + Math.abs(z).toFixed(1).replace(".", ",");
+        rar.textContent = I18N().t(z > 0 ? "rarity_warm" : "rarity_cold", { z: zs });
+        rar.className = "hero-rarity " + (z > 0 ? "warm" : "cold");
+      } else {
+        /* stilte: niets zeggen is ook een beslissing */
+        rar.textContent = "";
+        rar.className = "hero-rarity hidden";
+      }
+    }
+
+    /* Bronraad: alleen bronnen die afwijken worden genoemd (stilte-first) */
+    const md = $("model-devs");
+    if (md) {
+      const devs = state.modelDevs || [];
+      if (devs.length) {
+        md.textContent = I18N().t("model_devs", {
+          list: devs.map(d => `${(Captain().MODEL_NAMES[d.id] || d.id)} ${d.dev > 0 ? "+" : "−"}${Math.abs(d.dev).toString().replace(".", ",")}°`).join(" · "),
+        });
+        md.classList.remove("hidden");
+      } else {
+        md.classList.add("hidden");
+      }
+    }
 
     /* Weericoon + dynamische hemel-achtergrond */
     $("hero-icon").innerHTML = window.ClimoraIcons.svg(heroCode, dayNow);
@@ -715,6 +764,13 @@
       loc: loc.name,
     });
     $("footer-sources").textContent = t("footer_bronnen");
+    const fresh = $("footer-fresh");
+    if (fresh) {
+      const when = state.lastLoaded ? new Date(state.lastLoaded) : null;
+      fresh.textContent = when ? t("footer_fresh", {
+        time: when.toLocaleTimeString(window.ClimoraI18N.locale(), { hour: "2-digit", minute: "2-digit" }),
+      }) : "";
+    }
     $("footer-disclaimer").textContent = t("footer_ai_disclaimer");
     $("lang-select").value = I18N().lang;
     document.documentElement.lang = I18N().lang;
