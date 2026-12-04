@@ -301,7 +301,7 @@
         tmin: d.temperature_2m_min ? d.temperature_2m_min[i] : null,
         precip: d.precipitation_sum ? d.precipitation_sum[i] : null,
         wind: d.wind_speed_10m_max ? d.wind_speed_10m_max[i] : null,
-        pressure: d.pressure_msl ? d.pressure_msl[i] : null,
+        pressure: d.pressure_msl_mean ? d.pressure_msl_mean[i] : null, /* archief-API heet pressure_msl_mean */
         sun: d.sunshine_duration ? d.sunshine_duration[i] / 3600 : null,
       });
     }
