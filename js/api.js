@@ -300,7 +300,7 @@
     const fmt = d => d.toISOString().slice(0, 10);
     const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}` +
       `&start_date=${fmt(start)}&end_date=${fmt(end)}` +
-      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,pressure_msl,sunshine_duration&timezone=auto`;
+      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,pressure_msl_mean,sunshine_duration&timezone=auto`;
     const data = await jfetch(url);
     return data.daily || null;
   }
@@ -390,13 +390,13 @@
   /* == ECMWF SEAS5 seizoenscontext (ensemble-middel, 90 dagen) == */
   async function fetchSeasonal(lat, lon) {
     const url = `https://seasonal-api.open-meteo.com/v1/seasonal?latitude=${lat}&longitude=${lon}` +
-      `&daily=temperature_2m_mean,precipitation_sum_mean&models=ecmwf_seas5&forecast_days=90`;
+      `&daily=temperature_2m_mean,precipitation_sum&models=ecmwf_seas5&forecast_days=90`;
     const d = await jfetch(url);
     if (!d.daily || !d.daily.time) return null;
     return {
       time: d.daily.time,
       tmean: d.daily.temperature_2m_mean,
-      precip: d.daily.precipitation_sum_mean,
+      precip: d.daily.precipitation_sum,
     };
   }
 

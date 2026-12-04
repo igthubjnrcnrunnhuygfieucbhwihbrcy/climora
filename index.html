@@ -3,20 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; img-src 'self' data: https: blob:; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://seasonal-api.open-meteo.com https://api.met.no https://api.bigdatacloud.net https://get.geojs.io https://ipapi.co https://nominatim.openstreetmap.org https://api.allorigins.win https://api.rainviewer.com https://tilecache.rainviewer.com https://openrouter.ai; font-src 'self' https://fonts.gstatic.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'; upgrade-insecure-requests" />
+  <!-- frame-ancestors hoort in een HTTP-header (Caddyfile.example), niet in een meta-tag: browsers negeren hem hier en loggen een CSP-fout. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; img-src 'self' data: https: blob:; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://seasonal-api.open-meteo.com https://api.met.no https://api.bigdatacloud.net https://get.geojs.io https://ipapi.co https://nominatim.openstreetmap.org https://api.allorigins.win https://api.rainviewer.com https://tilecache.rainviewer.com https://openrouter.ai; font-src 'self' https://fonts.gstatic.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>ClimoraWeather — Weer tot 40 dagen vooruit</title>
   <meta name="description" content="Het weer tot 40 dagen vooruit — duidelijk, betrouwbaar en snel. Regenradar, luchtkwaliteit en lange-termijnverwachting voor jouw plek." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%232563eb'/%3E%3Ccircle cx='21' cy='11' r='4.5' fill='%23f59e0b'/%3E%3Cpath d='M8 22a5.5 5.5 0 1 1 .8-10.9A8 8 0 0 1 24 9.5a6.8 6.8 0 0 1 1.4 13.4z' fill='white'/%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/style.css?v=20261204h" />
+  <link rel="stylesheet" href="css/style.css?v=20261204i" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
-  <link rel="stylesheet" href="css/ui-refresh.css?v=20261204h" />
-  <link rel="stylesheet" href="css/theme.css?v=20261204h" />
-  <link rel="stylesheet" href="css/polish.css?v=20261204h" />
+  <link rel="stylesheet" href="css/ui-refresh.css?v=20261204i" />
+  <link rel="stylesheet" href="css/theme.css?v=20261204i" />
+  <link rel="stylesheet" href="css/polish.css?v=20261204i" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#cde7ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -211,17 +212,17 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
-  <script src="js/i18n.js?v=20261204h"></script>
-  <script src="js/icons.js?v=20261204h"></script>
-  <script src="js/api.js?v=20261204h"></script>
-  <script src="js/neuralnet.js?v=20261204h"></script>
-  <script src="js/caelia-knowledge.js?v=20261204h"></script>
-  <script src="js/slm.js?v=20261204h"></script>
-  <script src="js/federate.js?v=20261204h"></script>
-  <script src="js/captain.js?v=20261204h"></script>
-  <script src="js/caelia.js?v=20261204h"></script>
-  <script src="js/chart.js?v=20261204h"></script>
-  <script src="js/radar.js?v=20261204h"></script>
-  <script src="js/main.js?v=20261204h"></script>
+  <script src="js/i18n.js?v=20261204i"></script>
+  <script src="js/icons.js?v=20261204i"></script>
+  <script src="js/api.js?v=20261204i"></script>
+  <script src="js/neuralnet.js?v=20261204i"></script>
+  <script src="js/caelia-knowledge.js?v=20261204i"></script>
+  <script src="js/slm.js?v=20261204i"></script>
+  <script src="js/federate.js?v=20261204i"></script>
+  <script src="js/captain.js?v=20261204i"></script>
+  <script src="js/caelia.js?v=20261204i"></script>
+  <script src="js/chart.js?v=20261204i"></script>
+  <script src="js/radar.js?v=20261204i"></script>
+  <script src="js/main.js?v=20261204i"></script>
 </body>
 </html>
