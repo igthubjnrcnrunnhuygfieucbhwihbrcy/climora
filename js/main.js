@@ -590,7 +590,7 @@
       const lo = d.tmin != null ? ((d.tmin - gMin) / span) * 100 : 0;
       const hi = d.tmax != null ? ((d.tmax - gMin) / span) * 100 : 0;
       return `<div class="day-row" data-date="${d.date}">
-        <div class="d-name">${escapeHtml(dayName(d.date, i))}${d.source === "caelia" ? `<span class="d-ai">AI</span>` : ""}</div>
+        <div class="d-name">${escapeHtml(dayName(d.date, i))}</div>
         <div class="d-icon">${window.ClimoraIcons.svg(d.code, true)}</div>
         <div>
           <div class="d-label">${escapeHtml(I18N().weatherLabel(d.code))}</div>
@@ -601,20 +601,11 @@
       </div>`;
     };
 
-    /* ALLE 40 dagen direct zichtbaar (dag 0–39); dag 17+ krijgt SLM-samenvatting */
+    /* Één doorlopende lijst: dag 0–39, zelfde stijl, geen tussenkopjes of badges */
+    $("daily-rows").innerHTML = all.map((d, i) => rowHtml(d, i)).join("");
+
+    /* Regime-outlook onder de volledige lijst (inhoudelijk, geen dag-grens) */
     const ext = state.extended;
-    const SLM = window.ClimoraSLM;
-    const prof = state.caeliaProfile;
-    $("daily-rows").innerHTML = all.map((d, i) => {
-      if (i < state.daily.length || !SLM) return rowHtml(d, i);
-      const doy = prof ? dayOfYearNum(d.date) : null;
-      const climMean = prof && doy != null && prof[doy] && prof[doy].tmaxMean != null ? prof[doy].tmaxMean : null;
-      const summ = SLM.summarizeDay(d, i, climMean, I18N().lang);
-      const slmHtml = summ
-        ? `<div class="d-slm"><span class="d-slm-text">${escapeHtml(summ.text)}</span><span class="q-badge q-${summ.quality >= 70 ? "high" : summ.quality >= 45 ? "med" : "low"}">${summ.quality}%</span></div>`
-        : "";
-      return rowHtml(d, i) + slmHtml;
-    }).join("");
 
     /* Regime-outlook (dag 17–40) onder de volledige lijst */
     const hasExt = ext.length > 0;
@@ -762,7 +753,7 @@
       first: "Open-Meteo · MET Norway",
       second: "CAELIA v9",
       loc: loc.name,
-    });
+    }); /* één doorlopende 40-daagse lijst — geen scheiding dag 7 of 16/17 meer */
     $("footer-sources").textContent = t("footer_bronnen");
     const fresh = $("footer-fresh");
     if (fresh) {
@@ -875,6 +866,10 @@
     wireEvents();
     tickClock();
     setInterval(tickClock, 30000);
+    /* PWA: service worker (network-first, offline-terugval). Alleen op https. */
+    if ("serviceWorker" in navigator && location.protocol === "https:") {
+      try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch { /* negeer */ }
+    }
     if (window.matchMedia) {
       try {
         window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {

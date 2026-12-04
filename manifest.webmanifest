@@ -1,0 +1,26 @@
+{
+  "name": "ClimoraWeather",
+  "short_name": "Climora",
+  "description": "AI-gestuurde weervoorspellingen tot 40 dagen vooruit, volledig in eigen beheer.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f4ff",
+  "theme_color": "#cde7ff",
+  "lang": "nl",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
