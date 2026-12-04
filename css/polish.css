@@ -1,0 +1,145 @@
+/* ══════════════════════════════════════════════════════════════════
+   ClimoraWeather — polish v5 "Rust en ritme"
+   Ontwerp- en mobiele verfijning. Wordt als LAATSTE stylesheet geladen
+   (na style.css, ui-refresh.css en theme.css) en mag die overrulen.
+   Alleen presentatie: geen functionaliteit.
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ── 1. Meldingen onderaan: één stapel i.p.v. twee overlappende balken ── */
+.notice-stack {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  /* Breedte op de zichtbare viewport (niet op de documentbreedte), gecentreerd */
+  width: 100vw;
+  max-width: 720px;
+  margin-left: max(0px, calc((100vw - 720px) / 2));
+  padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.notice-stack > .cookie-notice {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  width: 100%;
+  max-width: 720px;
+  pointer-events: auto;
+}
+
+/* ── 2. Ritme: duidelijke sectiekop en gelijkmatige ruimte ── */
+.page { gap: 22px; }
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 4px 0;
+  letter-spacing: -0.02em;
+}
+.section-title::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 4px;
+  height: 1.1em;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #60a5fa, #2563eb);
+}
+.card h2 { letter-spacing: -0.02em; }
+
+/* ── 3. Laden: geen sprong bij de mobiele adresbalk ── */
+.loading-screen { min-height: 100dvh; }
+
+/* ── 4. Stroken: horizontaal vegen voelt als een strip, niet als een tabel ── */
+.hour-strip,
+.week-strip,
+.nowcast-strip { scroll-snap-type: x proximity; }
+.week-cell,
+.nc-cell { scroll-snap-align: start; }
+
+/* 7-daagse strip blijft binnen de kaart: past het niet, dan schuift hij
+   zijwaarts in plaats van de hele pagina breder te maken. */
+.week-strip {
+  grid-template-columns: repeat(7, minmax(62px, 1fr));
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.week-cell { min-width: 0; }
+
+/* ── 5. Telefoon ─────────────────────────────────────────────────── */
+@media (max-width: 760px) {
+  /* Kop: compact, met ruimte voor de inkeping van een geïnstalleerde app */
+  .topbar { padding-top: env(safe-area-inset-top, 0px); }
+  .topbar-inner { min-height: 0; padding: 8px 16px 6px; gap: 6px 12px; }
+  .brand-icon { width: 32px; height: 32px; }
+  .brand-name { font-size: 1.12rem; }
+  .brand-loc { font-size: 0.64rem; }
+  .nav-tabs { gap: 6px; padding-bottom: 2px; }
+  .nav-tab {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+  }
+  .icon-btn { width: 44px; height: 44px; }
+  .topbar-right select { min-height: 44px; }
+  .unit-toggle { width: auto; padding: 0 10px; }
+
+  /* Weekstrip: zeven leesbare tegels die zijwaarts doorlopen */
+  .week-strip {
+    grid-template-columns: repeat(7, minmax(76px, 1fr));
+    padding: 2px 2px 8px;
+  }
+
+  /* Achtergrondgloed is op een telefoon duur en onzichtbaar: zachter */
+  body::before,
+  body::after { filter: blur(60px); opacity: 0.32; }
+}
+
+/* Op aanraakschermen geen systeem-scrollbalken in de strips */
+@media (hover: none) {
+  .hour-strip,
+  .week-strip,
+  .hscroll { scrollbar-width: none; }
+  .hour-strip::-webkit-scrollbar,
+  .week-strip::-webkit-scrollbar,
+  .hscroll::-webkit-scrollbar { display: none; }
+}
+
+@media (max-width: 520px) {
+  main { padding: 14px 12px calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .page { gap: 16px; }
+  .section-title { margin: 4px 2px 0; }
+
+  /* Hero: minder hoog, zodat het sneloverzicht eerder in beeld komt */
+  .hero-card { padding: 18px 16px; border-radius: 18px; }
+  .hero-temp { font-size: 3.2rem; }
+  .hero-main { gap: 12px; margin: 12px 0 2px; }
+  .hero-desc { font-size: 0.94rem; }
+  .hero-chips { gap: 6px; margin: 12px 0; }
+  .chip { padding: 5px 10px; font-size: 0.74rem; }
+  .hero-details li { padding: 6px 0; font-size: 0.86rem; }
+
+  /* Radar: bediening breekt netjes af op smalle schermen */
+  .radar-controls { flex-wrap: wrap; gap: 10px; }
+  .radar-controls #radar-slider { order: 3; flex: 1 1 100%; min-width: 0; }
+  .radar-time { margin-left: auto; min-width: 0; }
+
+  /* Meldingen: volle breedte, leesbaar en duimvriendelijk */
+  .notice-stack { padding: 0 10px calc(10px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+  .notice-stack > .cookie-notice { flex-wrap: wrap; padding: 12px 14px; }
+  .notice-stack .cookie-actions { width: 100%; }
+  .notice-stack .cookie-actions > button { flex: 1 1 0; min-height: 44px; }
+}
+
+@media (max-width: 370px) {
+  .brand-name { font-size: 1rem; }
+  .nav-tab { padding: 0 11px; font-size: 0.8rem; }
+  .hero-temp { font-size: 2.95rem; }
+}
