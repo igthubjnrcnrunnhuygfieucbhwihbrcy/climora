@@ -332,6 +332,21 @@ canvas { animation: rise 0.6s ease both; }
   letter-spacing: 0.02em;
 }
 
+/* ── Stilte-modus: achtergrond-verfijningen spelen geen entree-animaties
+   opnieuw (geen flikkeren), loopende animaties blijven gewoon draaien ── */
+body.no-anim .page > .card,
+body.no-anim .page > .grid-2 > *,
+body.no-anim .page > .grid-4 > *,
+body.no-anim .hero-card,
+body.no-anim .section-title,
+body.no-anim .hour-cell,
+body.no-anim .nc-cell,
+body.no-anim .week-cell,
+body.no-anim .d-row,
+body.no-anim .q-badge,
+body.no-anim .fav-strip,
+body.no-anim canvas { animation: none !important; }
+
 /* ── Toegankelijkheid: minder beweging op verzoek ── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

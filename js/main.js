@@ -251,6 +251,8 @@
     state.locToken = (state.locToken || 0) + 1;
     const token = state.locToken;
     state.units = computeUnits(loc);
+    state.quiet = false;
+    document.body.classList.remove("no-anim");
     show("error-banner", false);
 
     const locKey = `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}`;
@@ -279,7 +281,10 @@
     } else {
       for (const m of API().OM_MODELS) sourcesFail.add(m.name);
     }
-    if (metNoRes.status === "fulfilled" && metNoRes.value) sourcesOk.add("MET Norway API"); else sourcesFail.add("MET Norway API");
+    if (metNoRes.status === "fulfilled" && metNoRes.value) {
+      models.push({ modelId: "metno_api", name: "MET Norway", daily: metNoRes.value.daily });
+      sourcesOk.add("MET Norway API");
+    } else sourcesFail.add("MET Norway API");
     state.sourcesOk = [...sourcesOk];
     state.sourcesFail = [...sourcesFail];
 
@@ -370,7 +375,7 @@
         if (ev.phase === "ready") {
           if (Array.isArray(ev.extended) && ev.extended.length) state.extended = ev.extended;
           state.caeliaBrain = ev.report || null;
-          if (state.page === "days40") renderDays40();
+          if (state.page === "days40") { state.quiet = true; document.body.classList.add("no-anim"); renderDays40(); }
         }
       });
     } catch { /* brein nooit blokkeren */ }
@@ -381,6 +386,11 @@
     const loc = state.location;
     $("location-name").textContent = loc.name + (loc.countryCode ? " " + loc.countryCode.toUpperCase() : "");
     document.title = `ClimoraWeather — ${loc.name}`;
+
+    /* Achtergrond-verfijningen (leren, 40-daagse) mogen de pagina niet
+       laten flikkeren: entree-animaties spelen alleen bij een verse load. */
+    if (learned) state.quiet = true;
+    document.body.classList.toggle("no-anim", !!state.quiet);
 
     /* Eerst zichtbaar maken, DAN tekenen — anders meten canvasen 0px breedte */
     show("app-root", true);
@@ -430,7 +440,7 @@
     const heroCode = current ? current.code : d0.code;
     const dayNow = isDayNow(d0);
     $("hero-temp").textContent = current && current.temp != null ? `${u.temp(current.temp)}${u.tempUnit}` : `${u.temp(d0.tmax)}${u.tempUnit}`;
-    const feelsNow = current && current.feelsLike != null ? current.feelsLike : d0.tmax != null && d0.tmin != null ? (d0.tmax + d0.tmin) / 2 : null;
+    const feelsNow = current && current.feelsLike != null ? current.feelsLike : null;
     $("hero-feels").textContent = feelsNow != null ? I18N().t("feels_temp", { v: `${u.temp(feelsNow)}${u.tempUnit}` }) : "";
     $("hero-desc").textContent = I18N().weatherLabel(heroCode);
 
@@ -1043,8 +1053,30 @@
     setInterval(tickClock, 30000);
     /* PWA: service worker (network-first, offline-terugval). Alleen op https. */
     if ("serviceWorker" in navigator && location.protocol === "https:") {
-      try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch { /* negeer */ }
+      try {
+        navigator.serviceWorker.register("sw.js").catch(() => {});
+        /* Nieuwe app-versie beschikbaar? Zodra die actief wordt: één keer
+           herladen, zodat de geïnstalleerde app nooit oude code blijft tonen. */
+        if (navigator.serviceWorker.controller) {
+          let swReloading = false;
+          navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (swReloading) return;
+            swReloading = true;
+            location.reload();
+          });
+        }
+      } catch { /* negeer */ }
     }
+    /* Terugkeer uit de achtergrond: bij langdurig sluiten data verversen,
+       zodat de app nooit uren oude temperaturen blijft tonen. */
+    let hiddenAt = 0;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > 600000 && state.location) {
+        hiddenAt = 0;
+        loadWeather();
+      }
+    });
     if (window.matchMedia) {
       try {
         window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {

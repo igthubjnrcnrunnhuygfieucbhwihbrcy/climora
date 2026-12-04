@@ -150,14 +150,22 @@
 
   /* ── MET Norway (onafhankelijke tweede bron) ───────── */
   async function fetchMetNo(lat, lon) {
+    /* MET levert UTC-tijden; vraag de lokale verschuiving op zodat dagen
+       kloppen zoals de Open-Meteo-bronnen (die timezone=auto gebruiken). */
+    let off = 0;
+    try {
+      const tzd = await jfetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&timezone=auto&forecast_days=1&daily=temperature_2m_max`);
+      if (tzd && tzd.utc_offset_seconds != null) off = tzd.utc_offset_seconds;
+    } catch { /* zonder verschuiving: oude UTC-groepering */ }
     const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`;
     const data = await jfetch(url, { headers: { Accept: "application/json" } });
     const ts = data && data.properties && data.properties.timeseries;
     if (!ts) return null;
 
+    const toLocal = t => new Date(new Date(t).getTime() + off * 1000);
     const dayMap = {};
     for (const e of ts) {
-      const date = e.time.slice(0, 10);
+      const date = toLocal(e.time).toISOString().slice(0, 10);
       (dayMap[date] = dayMap[date] || []).push(e);
     }
     const dates = Object.keys(dayMap).sort().slice(0, 16);
@@ -167,7 +175,7 @@
       let tmax = -Infinity, tmin = Infinity, feelsMax = -Infinity, precip = 0, windMax = 0, pSum = 0, pN = 0, dirX = 0, dirY = 0, dirN = 0, code = 3, noonDist = 99;
       for (const e of dayMap[date]) {
         const det = (e.data && e.data.instant && e.data.instant.details) || {};
-        const h = parseInt(e.time.slice(11, 13), 10);
+        const h = toLocal(e.time).getUTCHours();
         if (det.air_temperature != null) {
           tmax = Math.max(tmax, det.air_temperature);
           tmin = Math.min(tmin, det.air_temperature);
@@ -196,7 +204,7 @@
       }
       daily.temperature_2m_max.push(Math.round(tmax * 10) / 10);
       daily.temperature_2m_min.push(Math.round(tmin * 10) / 10);
-      daily.apparent_temperature_max.push(Math.round(feelsMax * 10) / 10);
+      daily.apparent_temperature_max.push(null); /* MET geeft geen gevoelstemperatuur per dag */
       daily.precipitation_sum.push(Math.round(precip * 10) / 10);
       daily.precipitation_probability_max.push(null);
       daily.wind_speed_10m_max.push(Math.round(windMax * 10) / 10);
