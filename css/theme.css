@@ -251,6 +251,35 @@ canvas { animation: rise 0.6s ease both; }
 }
 #footer-fresh { font-size: 0.8rem; opacity: 0.85; }
 
+/* ── Cookie-keuze + installeren: knoppen en icoon ── */
+.cookie-actions {
+  display: flex;
+  gap: 0.5em;
+  flex-shrink: 0;
+}
+.cookie-notice .btn-secondary,
+.cookie-notice .btn-primary { width: auto; margin: 0; padding: 8px 16px; white-space: nowrap; }
+.install-banner {
+  border: 1px solid rgba(59, 130, 246, 0.35) !important;
+  box-shadow: 0 8px 28px rgba(37, 99, 235, 0.18) !important;
+}
+.install-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  color: #2563eb;
+}
+
+/* ── Vriendelijke foutmelding met herstel ── */
+.err-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6em 1em;
+}
+.err-inner strong { font-size: 0.95rem; }
+.err-inner span { flex: 1 1 14em; }
+
 /* ── Favorieten: chips onder de topbar ── */
 .fav-strip {
   display: flex;

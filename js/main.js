@@ -147,6 +147,15 @@
   /* ── Laden + combineren ────────────────────────────── */
   function setLoadingStep(key) { $("loading-text").textContent = I18N().t(key); }
 
+  /* Vriendelijke foutmelding met herstel-knop (bijv. internet uit) */
+  function showError(title, body) {
+    const el = $("error-banner");
+    el.innerHTML = `<div class="err-inner"><strong>${escapeHtml(title)}</strong>` +
+      `<span>${escapeHtml(body)}</span>` +
+      `<button id="err-retry" class="btn-secondary">${escapeHtml(I18N().t("error_retry"))}</button></div>`;
+    show("error-banner", true);
+  }
+
   /* Eenheden: landstijl, tenzij de gebruiker °C/°F zelf kiest */
   function computeUnits(loc) {
     const base = I18N().unitsForCountry(loc.countryCode);
@@ -275,8 +284,7 @@
     state.sourcesFail = [...sourcesFail];
 
     if (!models.length) {
-      $("error-banner").textContent = I18N().t("error_prefix") + ": " + I18N().t("no_connection");
-      show("error-banner", true);
+      showError(I18N().t("error_title"), I18N().t("error_body"));
       return;
     }
 
@@ -847,6 +855,10 @@
     $("search-input").placeholder = t("search_placeholder");
     $("cookie-text").textContent = t("cookie_text");
     $("cookie-ok").textContent = t("cookie_ok");
+    $("cookie-decline").textContent = t("cookie_decline");
+    $("install-text").textContent = t("install_text");
+    $("install-btn").textContent = t("install_btn");
+    $("install-close").textContent = t("install_close");
     $("link-privacy").textContent = t("privacy_link");
     $("link-terms").textContent = t("terms_link");
     $("footer-days").textContent = t("footer_days", {
@@ -974,16 +986,52 @@
       if (state.location) loadWeather();
     });
 
-    $("cookie-ok").addEventListener("click", () => {
-      try { localStorage.setItem("climora_cookie_accepted", "1"); } catch { /* negeer */ }
-      show("cookie-notice", false);
+    $("error-banner").addEventListener("click", e => {
+      if (e.target.closest("#err-retry")) {
+        show("error-banner", false);
+        loadWeather();
+      }
     });
+
+    $("cookie-ok").addEventListener("click", () => setCookieChoice("1"));
+    $("cookie-decline").addEventListener("click", () => setCookieChoice("0"));
+
+    /* Installeren als echte app (PWA) */
+    $("install-btn").addEventListener("click", async () => {
+      if (!deferredInstall) return;
+      try { deferredInstall.prompt(); await deferredInstall.userChoice; } catch { /* negeer */ }
+      deferredInstall = null;
+      show("install-banner", false);
+    });
+    $("install-close").addEventListener("click", () => show("install-banner", false));
   }
 
   /* ── Live klok ─────────────────────────────────────── */
   function tickClock() {
     $("live-clock").textContent = I18N().t("live_label", {
       time: new Date().toLocaleTimeString(I18N().locale(), { hour: "2-digit", minute: "2-digit" }),
+    });
+  }
+
+  /* ── Cookie-keuze (AVG): bewaar antwoord, ook "nee" ── */
+  function setCookieChoice(v) {
+    try { localStorage.setItem("climora_cookie_accepted", v); } catch { /* negeer */ }
+    show("cookie-notice", false);
+  }
+
+  /* ── Installeren als echte app (PWA) ── */
+  let deferredInstall = null;
+  function setupInstall() {
+    const standalone = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+    if (standalone) return; /* draait al als app */
+    window.addEventListener("beforeinstallprompt", e => {
+      e.preventDefault();
+      deferredInstall = e;
+      show("install-banner", true);
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredInstall = null;
+      show("install-banner", false);
     });
   }
 
@@ -1005,9 +1053,19 @@
         });
       } catch { /* oudere browsers */ }
     }
+    setupInstall();
     try {
-      if (!localStorage.getItem("climora_cookie_accepted")) show("cookie-notice", true);
+      const answered = localStorage.getItem("climora_cookie_accepted");
+      if (answered !== "0" && answered !== "1") show("cookie-notice", true);
     } catch { /* negeer */ }
+    /* Internetverbinding: waarschuw bij verlies, herprobeer automatisch bij terugkeer */
+    window.addEventListener("offline", () => {
+      if (!state.daily.length) showError(I18N().t("error_title"), I18N().t("error_body"));
+    });
+    window.addEventListener("online", () => {
+      show("error-banner", false);
+      if (state.location && !state.daily.length) loadWeather();
+    });
     setLoadingStep("load_locate");
     state.location = await resolveLocation();
     await loadWeather();
