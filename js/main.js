@@ -335,8 +335,8 @@
       const p = prof && doy != null ? prof[doy] : null;
       const z = p && p.tmaxStd > 0 && d0.tmax != null ? (d0.tmax - p.tmaxMean) / p.tmaxStd : null;
       if (z != null && Math.abs(z) >= 1.5) {
-        const zs = (z > 0 ? "+" : "−") + Math.abs(z).toFixed(1).replace(".", ",");
-        rar.textContent = I18N().t(z > 0 ? "rarity_warm" : "rarity_cold", { z: zs });
+        /* consumententaal: geen sigma's, gewoon "ongewoon" */
+        rar.textContent = I18N().t(z > 0 ? "rarity_warm" : "rarity_cold");
         rar.className = "hero-rarity " + (z > 0 ? "warm" : "cold");
       } else {
         /* stilte: niets zeggen is ook een beslissing */

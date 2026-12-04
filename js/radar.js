@@ -125,7 +125,7 @@
     const el = document.getElementById("radar-time");
     if (el) {
       const t = new Date(f.time * 1000);
-      el.textContent = (f.time > Date.now() / 1000 ? "Nowcast: " : "Radar: ") +
+      el.textContent = (f.time > Date.now() / 1000 ? "Verwacht: " : "Radar: ") +
         t.toLocaleTimeString(window.ClimoraI18N.locale(), { hour: "2-digit", minute: "2-digit" });
     }
   }
