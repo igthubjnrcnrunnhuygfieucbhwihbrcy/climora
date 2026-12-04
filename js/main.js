@@ -344,7 +344,7 @@
       : nextRain > 0 ? I18N().t("rain_later", { time: next3[nextRain].timeLabel, int: I18N().t("rain_normal") }).replace(/^Rond/, I18N().t("next_rain", { pct: "", h: 3 }).split(":")[0] + ":") : "";
 
     /* Mini-radar in de hero-kaart */
-    window.ClimoraRadar.init(loc.lat, loc.lon, "radar-mini", 8);
+    window.ClimoraRadar.init(loc.lat, loc.lon, "radar-mini", 7);
 
     /* Snel overzicht */
     renderOverview(d0, current);
@@ -727,11 +727,11 @@
     show("page-" + page, true);
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.page === page));
     if (page === "radar" && state.location) {
-      window.ClimoraRadar.init(state.location.lat, state.location.lon, "radar-map", 8);
+      window.ClimoraRadar.init(state.location.lat, state.location.lon, "radar-map", 7);
       renderNowcast();
     }
     if (page === "home" && state.location) {
-      window.ClimoraRadar.init(state.location.lat, state.location.lon, "radar-mini", 8);
+      window.ClimoraRadar.init(state.location.lat, state.location.lon, "radar-mini", 7);
     }
   }
 

@@ -19,10 +19,11 @@
       dragging: !mini,
       scrollWheelZoom: false,
       doubleClickZoom: !mini,
-      /* RainViewer-radar ondersteunt zoom 0–15; de kaart kan dus niet verder */
+      /* Radartegels (RainViewer) bestaan alleen tot zoom 7; OSM tot 15.
+         De kaart mag tot 15 inzoomen — de radar schaalt daarboven netjes op. */
       minZoom: 3,
       maxZoom: 15,
-    }).setView([lat, lon], Math.min(zoom || 7, 15));
+    }).setView([lat, lon], Math.min(zoom || 7, 7));
 
     const inst = { map, radarLayer: null, timer: null, frames: [], data: null, idx: 0, playing: false };
     instances.set(elementId, inst);
@@ -114,7 +115,10 @@
     if (inst.radarLayer) inst.map.removeLayer(inst.radarLayer);
     inst.radarLayer = L.tileLayer(url, {
       opacity: isNowcast ? 0.55 : 0.8,
-      maxNativeZoom: 15,   /* boven 15 schaalt Leaflet netjes op i.p.v. foute tegels */
+      /* RainViewer serveert gratis tegels tot zoom 7; daarboven geeft het server
+         een plaat met "Zoom Level Not Supported" (HTTP 200, dus niet als fout te
+         zien). maxNativeZoom: 7 laat Leaflet de tegels boven 7 opschalen. */
+      maxNativeZoom: 7,
       maxZoom: 15,
       attribution: '<a href="https://www.rainviewer.com/">RainViewer</a>',
     }).addTo(inst.map);
