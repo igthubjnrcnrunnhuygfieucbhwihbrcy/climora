@@ -251,6 +251,58 @@ canvas { animation: rise 0.6s ease both; }
 }
 #footer-fresh { font-size: 0.8rem; opacity: 0.85; }
 
+/* ── Favorieten: chips onder de topbar ── */
+.fav-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+  margin: 0.4em 0 0.2em;
+  animation: rise 0.5s ease both;
+}
+.fav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.3em 0.4em 0.3em 0.85em;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #334155;
+  background: var(--glass, rgba(255, 255, 255, 0.55));
+  backdrop-filter: blur(12px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.10);
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.fav-chip:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.18);
+}
+.fav-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 1.25em;
+  border-radius: 999px;
+  font-size: 0.9em;
+  line-height: 1;
+  color: #64748b;
+  background: rgba(148, 163, 184, 0.18);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.fav-x:hover { background: rgba(239, 68, 68, 0.15); color: #dc2626; }
+
+/* ── Eenheden-wissel: compacte tekstknop naast taal ── */
+.unit-toggle {
+  width: auto;
+  padding: 0 0.7em;
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+}
+
 /* ── Toegankelijkheid: minder beweging op verzoek ── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

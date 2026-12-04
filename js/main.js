@@ -88,6 +88,46 @@
   function saveLocation(loc) {
     state.location = loc;
     try { localStorage.setItem("climora_selected_location", JSON.stringify(loc)); } catch { /* quota */ }
+    addFav(loc);
+    renderFavs();
+  }
+
+  /* ── Favorieten ─────────────────────────────────── */
+  function loadFavs() {
+    try {
+      const arr = JSON.parse(localStorage.getItem("climora_favorites"));
+      return Array.isArray(arr) ? arr.filter(f => f && f.lat != null && f.name) : [];
+    } catch { return []; }
+  }
+
+  function addFav(loc) {
+    if (!loc || loc.lat == null) return;
+    const key = loc.lat.toFixed(2) + "," + loc.lon.toFixed(2);
+    let favs = loadFavs().filter(f => (f.lat.toFixed(2) + "," + f.lon.toFixed(2)) !== key);
+    favs.push({ lat: loc.lat, lon: loc.lon, name: loc.name, country: loc.country || "", countryCode: loc.countryCode || "", key });
+    favs = favs.slice(-6);
+    try { localStorage.setItem("climora_favorites", JSON.stringify(favs)); } catch { /* quota */ }
+  }
+
+  function renderFavs() {
+    const strip = $("fav-strip");
+    if (!strip) return;
+    const curKey = state.location && state.location.lat != null
+      ? state.location.lat.toFixed(2) + "," + state.location.lon.toFixed(2) : null;
+    const favs = loadFavs().filter(f => f.key !== curKey);
+    if (!favs.length) { show("fav-strip", false); return; }
+    strip.innerHTML = favs.map(f =>
+      `<span class="fav-chip" data-lat="${escapeHtml(f.lat)}" data-lon="${escapeHtml(f.lon)}" data-name="${escapeHtml(f.name)}" data-cc="${escapeHtml(f.countryCode || "")}">` +
+      escapeHtml(f.name) +
+      `<span class="fav-x" data-favkey="${escapeHtml(f.key)}" role="button">\u00d7</span></span>`
+    ).join("");
+    show("fav-strip", true);
+  }
+
+  function updateUnitToggle() {
+    const btn = $("unit-toggle");
+    if (!btn) return;
+    btn.textContent = state.units && state.units.tempUnit === "\u00b0F" ? "\u00b0F" : "\u00b0C";
   }
 
   async function resolveLocation() {
@@ -107,56 +147,36 @@
   /* ── Laden + combineren ────────────────────────────── */
   function setLoadingStep(key) { $("loading-text").textContent = I18N().t(key); }
 
-  async function loadWeather() {
-    const loc = state.location;
-    if (!loc) return;
-    state.units = I18N().unitsForCountry(loc.countryCode);
-    show("error-banner", false);
-
-    const locKey = `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}`;
-
-    setLoadingStep("load_captain");
-    try { await Captain().verifyAndLearn(locKey, loc.lat, loc.lon); } catch { /* leren mag nooit breken */ }
-    const { weights, learned } = Captain().computeWeights(locKey);
-    state.learned = learned;
-
-    setLoadingStep("load_sources");
-    const [modelsRes, metNoRes, min15Res, hourlyRes, airRes, warningsRes, circRes, seasonRes] = await Promise.allSettled([
-      Promise.all(API().OM_MODELS.map(m => API().fetchOmModel(loc.lat, loc.lon, m.id))),
-      API().fetchMetNo(loc.lat, loc.lon),
-      API().fetchMinutely15(loc.lat, loc.lon),
-      API().fetchHourly(loc.lat, loc.lon),
-      API().fetchAirQuality(loc.lat, loc.lon),
-      API().fetchWarnings(loc.countryCode),
-      API().fetchCirculation(),
-      API().fetchSeasonal(loc.lat, loc.lon),
-    ]);
-
-    const models = [];
-    const sourcesOk = new Set(), sourcesFail = new Set();
-    if (modelsRes.status === "fulfilled") {
-      for (const r of modelsRes.value) {
-        if (!r) continue;
-        const meta = API().OM_MODELS.find(m => m.id === r.modelId);
-        const name = meta ? meta.name : r.modelId;
-        models.push({ modelId: r.modelId, name, daily: r.daily });
-        if (r.daily && r.daily.time && r.daily.time.length) sourcesOk.add(name); else sourcesFail.add(name);
-      }
-    } else {
-      for (const m of API().OM_MODELS) sourcesFail.add(m.name);
+  /* Eenheden: landstijl, tenzij de gebruiker °C/°F zelf kiest */
+  function computeUnits(loc) {
+    const base = I18N().unitsForCountry(loc.countryCode);
+    let pref = null;
+    try { pref = localStorage.getItem("climora_unit"); } catch { /* negeer */ }
+    if (pref === "F") {
+      return {
+        tempUnit: "\u00b0F", windUnit: "mph", precipUnit: "inch",
+        temp: c => Math.round(c * 9 / 5 + 32),
+        wind: k => Math.round(k * 2.23694),
+        windMs: k => Math.round(k * 2.23694),
+        precip: m => (m / 25.4).toFixed(2),
+        precipRate: mm15 => (mm15 * 4 / 25.4).toFixed(2),
+      };
     }
-    if (metNoRes.status === "fulfilled" && metNoRes.value) sourcesOk.add("MET Norway API"); else sourcesFail.add("MET Norway API");
-    state.sourcesOk = [...sourcesOk];
-    state.sourcesFail = [...sourcesFail];
-    if (metNoRes.status === "fulfilled" && metNoRes.value) models.push(metNoRes.value);
-
-    if (!models.length) {
-      $("error-banner").textContent = I18N().t("error_prefix") + ": " + I18N().t("no_connection");
-      show("error-banner", true);
-      return;
+    if (pref === "C") {
+      return {
+        tempUnit: "\u00b0C", windUnit: "km/u", precipUnit: "mm",
+        temp: c => Math.round(c),
+        wind: k => Math.round(k * 3.6),
+        windMs: k => Math.round(k * 3.6),
+        precip: m => (Math.round(m * 10) / 10).toFixed(1),
+        precipRate: mm15 => (Math.round(mm15 * 4 * 10) / 10).toFixed(1),
+      };
     }
+    return base;
+  }
 
-    setLoadingStep("load_models");
+  /* Dag 1-16 opbouwen uit alle bronnen, met gewichten + bias-correctie */
+  function buildDaily(models, weights) {
     const baseModel = models.find(m => m.daily && m.daily.time && m.daily.sunrise && m.daily.sunrise.length) || models[0];
     const base = baseModel.daily;
     const nDays = Math.min(16, base.time.length);
@@ -214,15 +234,101 @@
         .sort((a, b) => Math.abs(b.dev) - Math.abs(a.dev));
     })();
     state.lastLoaded = new Date().toISOString();
+  }
 
-    setLoadingStep("load_longterm");
+  async function loadWeather() {
+    const loc = state.location;
+    if (!loc) return;
+    state.locToken = (state.locToken || 0) + 1;
+    const token = state.locToken;
+    state.units = computeUnits(loc);
+    show("error-banner", false);
+
+    const locKey = `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}`;
+
+    /* Fase 1 — snel: alleen wat de app direct bruikbaar maakt. De bezoeker
+       ziet het weer binnen enkele seconden in plaats van na alles. */
+    setLoadingStep("load_sources");
+    const [modelsRes, metNoRes, min15Res, hourlyRes] = await Promise.allSettled([
+      Promise.all(API().OM_MODELS.map(m => API().fetchOmModel(loc.lat, loc.lon, m.id))),
+      API().fetchMetNo(loc.lat, loc.lon),
+      API().fetchMinutely15(loc.lat, loc.lon),
+      API().fetchHourly(loc.lat, loc.lon),
+    ]);
+    if (token !== state.locToken) return;
+
+    const models = [];
+    const sourcesOk = new Set(), sourcesFail = new Set();
+    if (modelsRes.status === "fulfilled") {
+      for (const r of modelsRes.value) {
+        if (!r) continue;
+        const meta = API().OM_MODELS.find(m => m.id === r.modelId);
+        const name = meta ? meta.name : r.modelId;
+        models.push({ modelId: r.modelId, name, daily: r.daily });
+        if (r.daily && r.daily.time && r.daily.time.length) sourcesOk.add(name); else sourcesFail.add(name);
+      }
+    } else {
+      for (const m of API().OM_MODELS) sourcesFail.add(m.name);
+    }
+    if (metNoRes.status === "fulfilled" && metNoRes.value) sourcesOk.add("MET Norway API"); else sourcesFail.add("MET Norway API");
+    state.sourcesOk = [...sourcesOk];
+    state.sourcesFail = [...sourcesFail];
+
+    if (!models.length) {
+      $("error-banner").textContent = I18N().t("error_prefix") + ": " + I18N().t("no_connection");
+      show("error-banner", true);
+      return;
+    }
+
+    const weights = Captain().computeWeights(locKey).weights;
+    state.rawModels = models;
+    buildDaily(models, weights);
+    state.min15 = min15Res.status === "fulfilled" ? min15Res.value : [];
+    state.hourly = hourlyRes.status === "fulfilled" ? hourlyRes.value : [];
+    state.air = null;
+    state.warnings = [];
+    state.circulation = null;
+    state.seasonal = null;
+    state.extended = [];
+    state.caeliaProfile = null;
+    state.caeliaInfo = null;
+
+    /* Device AI v1: geleerde systeembericht-correctie op dag 1-16 */
+    try { state.daily = Captain().applyDeviceAI(locKey, state.daily); } catch { /* mag nooit breken */ }
+
+    /* Meteen tonen: de app is nu bruikbaar */
+    renderAll(false);
+
+    /* Fase 2 — verfijningen op de achtergrond: luchtkwaliteit, waarschuwingen,
+       lange termijn en het lerende brein. */
+    enrichWeather(loc, locKey, token);
+  }
+
+  async function enrichWeather(loc, locKey, token) {
+    let weights = Captain().computeWeights(locKey).weights;
+    try { await Captain().verifyAndLearn(locKey, loc.lat, loc.lon); weights = Captain().computeWeights(locKey).weights; } catch { /* leren mag nooit breken */ }
+    try { Captain().recordPredictions(locKey, state.rawModels || []); } catch { /* negeer */ }
+
+    const [airRes, warningsRes, circRes, seasonRes] = await Promise.allSettled([
+      API().fetchAirQuality(loc.lat, loc.lon),
+      API().fetchWarnings(loc.countryCode),
+      API().fetchCirculation(),
+      API().fetchSeasonal(loc.lat, loc.lon),
+    ]);
+    if (token !== state.locToken) return;
+    state.air = airRes.status === "fulfilled" ? airRes.value : null;
+    state.warnings = warningsRes.status === "fulfilled" ? warningsRes.value : [];
+    state.circulation = circRes.status === "fulfilled" ? circRes.value : null;
+    state.seasonal = seasonRes.status === "fulfilled" ? seasonRes.value : null;
+
     let brainArchive = null;
     try {
       const archive = await API().fetchArchive(loc.lat, loc.lon);
+      if (token !== state.locToken) return;
       brainArchive = archive;
       const profile = Caelia().buildClimateProfile(archive);
       state.caeliaProfile = profile;
-      const ext = Caelia().extendTo40(daily, profile, archive, Captain().hasLearning());
+      const ext = Caelia().extendTo40(state.daily, profile, archive, Captain().hasLearning());
       state.extended = ext.days;
       state.caeliaInfo = { analogYears: ext.analogYears, regimes: ext.regimes, hasProfile: !!profile };
     } catch {
@@ -230,25 +336,17 @@
       state.caeliaInfo = null;
     }
 
-    try { Captain().recordPredictions(locKey, models); } catch { /* negeer */ }
-
-    state.min15 = min15Res.status === "fulfilled" ? min15Res.value : [];
-    state.hourly = hourlyRes.status === "fulfilled" ? hourlyRes.value : [];
-    state.air = airRes.status === "fulfilled" ? airRes.value : null;
-    state.warnings = warningsRes.status === "fulfilled" ? warningsRes.value : [];
-    state.circulation = circRes.status === "fulfilled" ? circRes.value : null;
-    state.seasonal = seasonRes.status === "fulfilled" ? seasonRes.value : null;
-
-    /* Device AI v1: geleerde systeembericht-correctie op dag 1-16 */
-    try { state.daily = Captain().applyDeviceAI(locKey, state.daily); } catch { /* mag nooit breken */ }
-
-    renderAll(learned);
-
-    /* CAELIA v9 Neural Brain: eigen MLP-model (12\u219232\u219224\u21922) naast het ensemble,
-     * traint onzichtbaar op de achtergrond en verbetert dag 17-40. */
-    if (brainArchive && state.extended.length) {
-      startCaeliaBrain(brainArchive);
+    /* Hercombineer dag 1-16 met de verse, geleerde gewichten */
+    if (state.rawModels && state.rawModels.length) {
+      buildDaily(state.rawModels, weights);
+      try { state.daily = Captain().applyDeviceAI(locKey, state.daily); } catch { /* negeer */ }
     }
+
+    if (token !== state.locToken) return;
+    renderAll(false);
+
+    /* CAELIA v9 Neural Brain traint onzichtbaar op de achtergrond */
+    if (brainArchive && state.extended.length) startCaeliaBrain(brainArchive);
   }
 
   async function startCaeliaBrain(archive) {
@@ -281,6 +379,8 @@
     show("loading", false);
 
     renderWarnings();
+    renderFavs();
+    updateUnitToggle();
     renderHome();
     renderDays40();
     renderAir();
@@ -841,9 +941,36 @@
       }
     });
 
+    $("fav-strip").addEventListener("click", e => {
+      const x = e.target.closest(".fav-x");
+      if (x && x.dataset.favkey) {
+        try {
+          localStorage.setItem("climora_favorites", JSON.stringify(loadFavs().filter(f => f.key !== x.dataset.favkey)));
+        } catch { /* quota */ }
+        renderFavs();
+        return;
+      }
+      const chip = e.target.closest(".fav-chip");
+      if (!chip || chip.dataset.lat == null) return;
+      const lat = parseFloat(chip.dataset.lat);
+      const lon = parseFloat(chip.dataset.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      saveLocation({ lat, lon, name: chip.dataset.name, countryCode: chip.dataset.cc });
+      loadWeather();
+    });
+
+    $("unit-toggle").addEventListener("click", () => {
+      const nowF = state.units && state.units.tempUnit === "\u00b0F";
+      try { localStorage.setItem("climora_unit", nowF ? "C" : "F"); } catch { /* quota */ }
+      if (state.location) state.units = computeUnits(state.location);
+      updateUnitToggle();
+      renderAll(false);
+    });
+
     $("lang-select").addEventListener("change", e => {
       I18N().setLang(e.target.value);
       renderStaticTexts();
+      renderFavs();
       if (state.location) loadWeather();
     });
 

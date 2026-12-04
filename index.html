@@ -9,12 +9,12 @@
   <meta name="description" content="Het weer tot 40 dagen vooruit — duidelijk, betrouwbaar en snel. Regenradar, luchtkwaliteit en lange-termijnverwachting voor jouw plek." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%232563eb'/%3E%3Ccircle cx='21' cy='11' r='4.5' fill='%23f59e0b'/%3E%3Cpath d='M8 22a5.5 5.5 0 1 1 .8-10.9A8 8 0 0 1 24 9.5a6.8 6.8 0 0 1 1.4 13.4z' fill='white'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/style.css?v=20261204c" />
+  <link rel="stylesheet" href="css/style.css?v=20261204d" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
-  <link rel="stylesheet" href="css/ui-refresh.css?v=20261204c" />
-  <link rel="stylesheet" href="css/theme.css?v=20261204c" />
+  <link rel="stylesheet" href="css/ui-refresh.css?v=20261204d" />
+  <link rel="stylesheet" href="css/theme.css?v=20261204d" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#cde7ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -24,7 +24,7 @@
   <!-- ── Laadscherm ─────────────────────────────────── -->
   <div id="loading" class="loading-screen">
     <div class="spinner"></div>
-    <p class="loading-brand">Climoraweather</p>
+    <p class="loading-brand">ClimoraWeather</p>
     <p class="loading-step" id="loading-text">Weer ophalen…</p>
   </div>
 
@@ -46,6 +46,7 @@
         </nav>
         <div class="topbar-right">
           <span class="live-clock" id="live-clock">Live: —</span>
+          <button id="unit-toggle" class="icon-btn unit-toggle" title="°C / °F wisselen" aria-label="Temperatuureenheid wisselen">°C</button>
           <select id="lang-select" aria-label="Taal">
             <option value="nl">NL</option>
             <option value="en">EN</option>
@@ -65,6 +66,7 @@
 
     <div id="error-banner" class="error-banner hidden"></div>
     <div id="warnings-banner" class="warnings hidden"></div>
+    <div id="fav-strip" class="fav-strip hidden" aria-label="Favoriete plaatsen"></div>
 
     <main id="app">
       <!-- ── PAGINA: Home (Publiek) ─────────────────── -->
@@ -193,17 +195,17 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
-  <script src="js/i18n.js?v=20261204c"></script>
-  <script src="js/icons.js?v=20261204c"></script>
-  <script src="js/api.js?v=20261204c"></script>
-  <script src="js/neuralnet.js?v=20261204c"></script>
-  <script src="js/caelia-knowledge.js?v=20261204c"></script>
-  <script src="js/slm.js?v=20261204c"></script>
-  <script src="js/federate.js?v=20261204c"></script>
-  <script src="js/captain.js?v=20261204c"></script>
-  <script src="js/caelia.js?v=20261204c"></script>
-  <script src="js/chart.js?v=20261204c"></script>
-  <script src="js/radar.js?v=20261204c"></script>
-  <script src="js/main.js?v=20261204c"></script>
+  <script src="js/i18n.js?v=20261204d"></script>
+  <script src="js/icons.js?v=20261204d"></script>
+  <script src="js/api.js?v=20261204d"></script>
+  <script src="js/neuralnet.js?v=20261204d"></script>
+  <script src="js/caelia-knowledge.js?v=20261204d"></script>
+  <script src="js/slm.js?v=20261204d"></script>
+  <script src="js/federate.js?v=20261204d"></script>
+  <script src="js/captain.js?v=20261204d"></script>
+  <script src="js/caelia.js?v=20261204d"></script>
+  <script src="js/chart.js?v=20261204d"></script>
+  <script src="js/radar.js?v=20261204d"></script>
+  <script src="js/main.js?v=20261204d"></script>
 </body>
 </html>
