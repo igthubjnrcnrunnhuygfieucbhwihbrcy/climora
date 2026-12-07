@@ -332,6 +332,7 @@
     if (token !== state.locToken) return;
     state.air = airRes.status === "fulfilled" ? airRes.value : null;
     state.warnings = warningsRes.status === "fulfilled" ? warningsRes.value : [];
+    try { showWarningNotifications(); } catch { /* melding mag nooit breken */ }
     state.circulation = circRes.status === "fulfilled" ? circRes.value : null;
     state.seasonal = seasonRes.status === "fulfilled" ? seasonRes.value : null;
 
@@ -401,10 +402,56 @@
     renderWarnings();
     renderFavs();
     updateUnitToggle();
+    updateNotifyToggle();
     renderHome();
     renderDays40();
     renderAir();
     renderStaticTexts();
+  }
+
+  /* ── Meldingen bij weerwaarschuwingen (bel in de topbar) ── */
+  function notifySupported() { return typeof window !== "undefined" && "Notification" in window; }
+  function notifyEnabled() {
+    try { return localStorage.getItem("climora_notify") === "1"; } catch { return false; }
+  }
+  function updateNotifyToggle() {
+    const btn = $("notify-toggle");
+    if (!btn) return;
+    if (!notifySupported()) { show("notify-toggle", false); return; }
+    show("notify-toggle", true);
+    const on = notifyEnabled() && Notification.permission === "granted";
+    btn.classList.toggle("notify-on", on);
+    btn.title = I18N().t(on ? "notify_on" : "notify_off");
+    btn.setAttribute("aria-label", btn.title);
+  }
+  async function showWarningNotifications() {
+    if (!notifySupported() || Notification.permission !== "granted" || !notifyEnabled()) return;
+    if (!state.warnings || !state.warnings.length) return;
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem("climora_notified") || "{}"); } catch { seen = {}; }
+    /* vergeten meldingen ouder dan 30 dagen opruimen */
+    const now = Date.now(), cutoff = now - 30 * 86400000;
+    for (const k of Object.keys(seen)) if (typeof seen[k] !== "number" || seen[k] < cutoff) delete seen[k];
+    const fresh = state.warnings.filter(x => {
+      const key = `${x.level}|${x.title}|${x.area}`;
+      if (seen[key]) return false;
+      seen[key] = now;
+      return true;
+    });
+    try { localStorage.setItem("climora_notified", JSON.stringify(seen)); } catch { /* quota */ }
+    if (!fresh.length) return;
+    const worst = fresh.some(x => x.level === "rood") ? "rood" : fresh.some(x => x.level === "oranje") ? "oranje" : "geel";
+    const label = worst === "rood" ? I18N().t("warn_red") : worst === "oranje" ? I18N().t("warn_orange") : I18N().t("warn_yellow");
+    const locName = state.location && state.location.name ? state.location.name : "";
+    const body = fresh.slice(0, 3).map(x => x.title).join(" · ") + (locName ? ` — ${locName}` : "");
+    const opts = { body, tag: "climora-warn", icon: "assets/icon-192.png", badge: "assets/icon-192.png" };
+    try {
+      if (navigator.serviceWorker) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) { await reg.showNotification(label, opts); return; }
+      }
+      new Notification(label, opts);
+    } catch { /* melding mag nooit breken */ }
   }
 
   function renderWarnings() {
@@ -1008,6 +1055,26 @@
       renderAll(false);
     });
 
+    $("notify-toggle").addEventListener("click", async () => {
+      if (!notifySupported()) return;
+      if (Notification.permission === "granted" && notifyEnabled()) {
+        try { localStorage.setItem("climora_notify", "0"); } catch { /* quota */ }
+        updateNotifyToggle();
+        return;
+      }
+      let perm = Notification.permission;
+      if (perm === "default") {
+        try { perm = await Notification.requestPermission(); } catch { perm = "denied"; }
+      }
+      if (perm === "granted") {
+        try { localStorage.setItem("climora_notify", "1"); } catch { /* quota */ }
+        try { await showWarningNotifications(); } catch { /* negeer */ }
+      } else {
+        try { localStorage.setItem("climora_notify", "0"); } catch { /* quota */ }
+      }
+      updateNotifyToggle();
+    });
+
     $("lang-select").addEventListener("change", e => {
       I18N().setLang(e.target.value);
       renderStaticTexts();
@@ -1088,6 +1155,19 @@
     }
     /* Terugkeer uit de achtergrond: bij langdurig sluiten data verversen,
        zodat de app nooit uren oude temperaturen blijft tonen. */
+    /* Meldingen: bij lang openstaande app de waarschuwingen
+       tussendoor ook opnieuw checken (om de 20 minuten). */
+    setInterval(() => {
+      if (document.hidden || !notifyEnabled() || !state.location || !notifySupported()) return;
+      const token = state.locToken;
+      API().fetchWarnings(state.location.countryCode).then(w => {
+        if (token !== state.locToken || !w || !w.length) return;
+        state.warnings = w;
+        renderWarnings();
+        showWarningNotifications();
+      }).catch(() => { /* negeer */ });
+    }, 20 * 60 * 1000);
+
     let hiddenAt = 0;
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) { hiddenAt = Date.now(); return; }

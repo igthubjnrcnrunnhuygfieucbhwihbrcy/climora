@@ -364,6 +364,14 @@ canvas { animation: rise 0.6s ease both; }
   letter-spacing: 0.02em;
 }
 
+/* ── Meldingen-bel: aanzet als waarschuwingsmeldingen aan staan ── */
+.notify-toggle svg { width: 18px; height: 18px; }
+.notify-toggle.notify-on {
+  color: #ffd75e;
+  border-color: rgba(255, 215, 94, 0.55);
+  background: rgba(255, 215, 94, 0.12);
+}
+
 /* ── Stilte-modus: achtergrond-verfijningen spelen geen entree-animaties
    opnieuw (geen flikkeren), loopende animaties blijven gewoon draaien ── */
 body.no-anim .page > .card,
