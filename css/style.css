@@ -19,7 +19,8 @@
 
 body {
   margin: 0;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Eén lettertypestelsel: Nunito via --font-round (thema), met nette terugval. */
+  font-family: var(--font-round, "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif);
   background: var(--bg);
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -172,14 +173,14 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px; }
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 20px 22px;
+  padding: var(--pad, 20px 22px);
   box-shadow: var(--shadow);
 }
 .card h2 { margin: 0 0 12px; font-size: 1.02rem; }
-.section-title { font-size: 1.02rem; margin: 22px 4px 12px; }
+.section-title { font-size: clamp(1rem, 2.4vw, 1.12rem); margin: 22px 4px 12px; }
 
-.grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
-.grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: var(--gap, 16px); }
+.grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap, 16px); }
 
 /* ── Hero-kaart: dynamische hemel-gradient ───── */
 .hero-card {
@@ -580,7 +581,7 @@ body {
 .card h2 { letter-spacing: -0.01em; }
 
 /* Hero: ruimere gradient met zachte lichthof */
-.hero-card { padding: 26px 28px; border-radius: 20px; }
+.hero-card { padding: var(--pad-hero, 26px 28px); border-radius: 20px; }
 .hero-card::after {
   content: "";
   position: absolute;
@@ -588,7 +589,7 @@ body {
   background: radial-gradient(600px 220px at 80% -40px, rgba(255, 255, 255, 0.16), transparent 60%);
   pointer-events: none;
 }
-.hero-temp { font-size: 4.4rem; }
+.hero-temp { font-size: clamp(2.9rem, 11vw, 4.4rem); }
 .hero-verdict { font-size: 1.18rem; letter-spacing: -0.01em; }
 .chip { padding: 5px 13px; border-radius: 999px; }
 
