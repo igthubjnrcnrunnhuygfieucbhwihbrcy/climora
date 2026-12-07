@@ -13,17 +13,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Lokale kwaliteitscontrole (syntax, DOM, AI-logica, bronnen)
+      - name: Lokale kwaliteitscontrole (syntax, DOM, AI-logica, echte breintraining)
         run: bash check-local.sh
-      - name: CAELIA-kwaliteitspoort aanwezig (geen validatielekkage)
+      - name: CAELIA v11 poort-asserties (geen validatielekkage)
         run: |
           node -e '
             const fs = require("fs");
             const src = fs.readFileSync("js/caelia.js", "utf8");
             const must = [
               ["valDs", "chronologische validatiewindow bestaat"],
+              ["boundaryDate", "split op DAGEN (niet patroonrijen)"],
+              ["allPatterns.anchors[p] >= boundaryDate", "ankers in holdout worden weggegooid"],
+              ["buildClim(trainDays.slice(0, boundaryIdx))", "klimaatnormalen alleen uit trainingsperiode"],
+              ["evalCombined", "gecombineerde poortevaluatie (netwerk + boosting)"],
               ["gate.passed", "kwaliteitspoort bestaat"],
-              ["Neural.saveWeights", "gewichten opslag"],
+              ["BRAIN_VERSION = \"v11\"", "breinversie v11 (oude gewichten geweigerd)"],
+              ["collective.brainVersion !== BRAIN_VERSION", "collectieve gewichten op versie gecontroleerd"],
               ["s + SEQ < days.length - HOLDOUT", "RNN-holdout (laatste 30 dagen buiten training)"],
               ["rnn.rmse != null && rnn.rmse < 1.0", "RNN-kwaliteitseis"],
             ];
@@ -35,6 +40,10 @@ jobs:
             const saveIdx = src.indexOf("Neural.saveWeights(net, key);");
             if (gateIdx === -1 || saveIdx === -1 || saveIdx < gateIdx) {
               console.error("saveWeights staat niet binnen de geslaagde poort"); process.exit(1);
+            }
+            const fed = fs.readFileSync("js/federate.js", "utf8");
+            if (!fed.includes("function donate(lat, lon, net, sessions, brainVersion)")) {
+              console.error("donate moet de breinversie meenemen"); process.exit(1);
             }
             const main = fs.readFileSync("js/main.js", "utf8");
             if (!main.includes("Promise.allSettled(API().OM_MODELS.map")) {

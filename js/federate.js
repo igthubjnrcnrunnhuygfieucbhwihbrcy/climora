@@ -29,14 +29,18 @@
   function setOptIn(on) { try { localStorage.setItem(OPTIN_KEY, on ? "1" : "0"); } catch { /* negeer */ } }
 
   /** Doneer gemiddelde gewichten voor deze cel (alleen bij opt-in). */
-  function donate(lat, lon, net, sessions) {
+  function donate(lat, lon, net, sessions, brainVersion) {
     if (!optIn() || !net || !net.W) return false;
     const cell = cellOf(lat, lon);
     let cur = null;
     try { cur = JSON.parse(localStorage.getItem(DONATE_KEY(cell))); } catch { cur = null; }
+    /* Andere breinversie? Dan is het oude gemiddelde niet vergelijkbaar —
+       opnieuw beginnen i.p.v. verouderde gewichten blijven mengen. */
+    if (cur && cur.brainVersion && brainVersion && cur.brainVersion !== brainVersion) cur = null;
     const n = (cur && cur.count) || 0;
     /* lopend gemiddelde van gewichten (w0 = eerste donatie) */
-    const merged = { W: [], B: [], count: n + 1, sessions: ((cur && cur.sessions) || 0) + (sessions || 1) };
+    const merged = { W: [], B: [], count: n + 1, sessions: ((cur && cur.sessions) || 0) + (sessions || 1),
+      brainVersion: brainVersion || (cur && cur.brainVersion) || null };
     for (let l = 0; l < net.W.length; l++) {
       merged.W.push(net.W[l].map((row, i) => row.map((w, j) => ((cur && cur.W[l][i][j] || 0) * n + w) / (n + 1))));
       merged.B.push(net.B[l].map((b, i) => ((cur && cur.B[l][i] || 0) * n + b) / (n + 1)));
@@ -80,7 +84,7 @@
     let don = null;
     try { don = JSON.parse(localStorage.getItem(DONATE_KEY(cell))); } catch { don = null; }
     if (!don) return null;
-    return { cell, entry: { W: don.W, B: don.B, sessions: don.sessions, devices: don.count, updated: new Date().toISOString() } };
+    return { cell, entry: { W: don.W, B: don.B, sessions: don.sessions, devices: don.count, brainVersion: don.brainVersion || null, updated: new Date().toISOString() } };
   }
 
   function downloadBrainFile(lat, lon) {

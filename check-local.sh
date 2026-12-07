@@ -83,6 +83,52 @@ if command -v node >/dev/null 2>&1; then
   else
     FAIL=1
   fi
+  # Gedragstest: het brein ECHT trainen op synthetisch archief en de
+  # kwaliteitspoort afvragen — bewijst dat de onaangeroerde validatie-
+  # window, de empirische baseline en de poort zelf ook daadwerkelijk
+  # lopen (niet alleen dat de tekst in de bron staat).
+  if node -e '
+    global.window = global;
+    global.localStorage = { _s:{}, getItem(k){return this._s[k]??null}, setItem(k,v){this._s[k]=String(v)} };
+    const fs = require("fs");
+    eval(fs.readFileSync("js/neuralnet.js","utf8"));
+    eval(fs.readFileSync("js/caelia-knowledge.js","utf8"));
+    eval(fs.readFileSync("js/caelia.js","utf8"));
+    const arch = { time:[], temperature_2m_max:[], temperature_2m_min:[], precipitation_sum:[] };
+    const start = Date.now() - 4*365*86400000;
+    for (let i=0;i<4*365;i++) {
+      const d = new Date(start + i*86400000);
+      arch.time.push(d.toISOString().slice(0,10));
+      arch.temperature_2m_max.push(14 + Math.sin(i/365*2*Math.PI)*10 + (i%7===0?1.5:0));
+      arch.temperature_2m_min.push(6 + Math.sin(i/365*2*Math.PI)*8);
+      arch.precipitation_sum.push(i%3===0 ? 2.5 : 0);
+    }
+    const profile = window.ClimoraCaelia.buildClimateProfile(arch);
+    const w16 = [];
+    for (let i=1;i<=16;i++) {
+      const d = new Date(Date.now()+i*86400000);
+      w16.push({date:d.toISOString().slice(0,10), tmax:15, tmin:7, tmaxP10:13, tmaxP90:17,
+                precip:1, precipProb:40, wind:5, windDir:230, code:2, pressure:1012});
+    }
+    const ext = window.ClimoraCaelia.extendTo40(w16, profile, arch, false);
+    (async () => {
+      const ev = await new Promise(resolve => {
+        window.ClimoraCaelia.startCaeliaBrain({ lat: 52.1, lon: 5.1, daily: w16, extended: ext.days, archive: arch },
+          e => { if (e.phase === "ready" || e.phase === "unavailable") resolve(e); });
+      });
+      if (!ev.report || !ev.report.qualityGate) throw new Error("kwaliteitspoort ontbreekt in CAELIA-rapport");
+      const g = ev.report.qualityGate;
+      if (!Number.isFinite(g.baselineC) || !Number.isFinite(g.validationC)) throw new Error("poortcijfers ongeldig");
+      if (["netwerk","netwerk+boosting"].indexOf(g.mode) < 0) throw new Error("poortmodus onbekend");
+      console.log("  OK   brein getraind met onaangeroerde validatie: poort " +
+        (g.passed ? "GEHAALD" : "gemist") + " (" + g.mode + "): AI " + g.validationC +
+        "\u00b0C vs. klimaat " + g.baselineC + "\u00b0C op dezelfde dagen");
+    })().catch(e => { console.error("  XX   " + e.message); process.exit(1); });
+  ' 2>&1; then
+    :
+  else
+    FAIL=1
+  fi
 else
   echo "  SKIP node niet gevonden — AI-logica niet gecontroleerd"
 fi

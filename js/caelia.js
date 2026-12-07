@@ -280,7 +280,7 @@
      3. LEREN DOOR: warm start — gewichten blijven in localStorage per locatie. */
 
   /* v10: breder net (14 invoerkenmerken), 12 jaar echte meetdata, momentum-leren */
-  const BRAIN_VERSION = "v10";
+  const BRAIN_VERSION = "v11";
   const SIZES = [14, 48, 32, 2];
   const HORIZONS = [1, 2, 3, 5, 7, 10, 14, 21, 30, 40];
   const FEATURE_NAMES = [
@@ -400,7 +400,7 @@
 
   /* Leerpatronen: (context, horizon) → toekomstige afwijking van het klimaat */
   function buildTrainingSet(days, clim) {
-    const inputs = [], outputs = [];
+    const inputs = [], outputs = [], anchors = [], targets = [];
     const n = days.length;
     for (let i = 14; i < n; i += 2) {
       for (const h of HORIZONS) {
@@ -415,9 +415,11 @@
           clim.z(target.date, "tmax", target.tmax),
           clim.z(target.date, "tmin", target.tmin),
         ]);
+        anchors.push(days[i].date);
+        targets.push(target.date);
       }
     }
-    return { inputs, outputs };
+    return { inputs, outputs, anchors, targets };
   }
 
   /* Netwerk redeneert per dag en corrigeert de voorspelling */
@@ -686,7 +688,7 @@
     /* validatie-RMSE op de holdout (laatste 30 dagen — nooit in training gezien) */
     let sq = 0, cnt = 0;
     const valStart = days.length - 30;
-    for (let s = valStart; s + 5 < days.length - 1; s += 5) {
+    for (let s = valStart; s + 2 < days.length - 1; s += 2) {
       let h = new Array(H).fill(0);
       let ok = true;
       for (let t = s - 8; t <= s; t++) { const x = inputAt(t); if (!x) { ok = false; break; } h = step(x, h); }
@@ -694,7 +696,7 @@
       const out = why.map((w, o) => w.reduce((s2, wi, j) => s2 + wi * h[j], by[o]));
       const tg = targetAt(s + 1);
       if (!tg) continue;
-      sq += (out[0] - tg[0]) ** 2; cnt++;
+      sq += (out[0] - tg[0]) ** 2 + (out[1] - tg[1]) ** 2; cnt += 2;
     }
     const rmse = cnt && Number.isFinite(sq) ? Math.sqrt(sq / cnt) : null;
     if (rmse == null || !Number.isFinite(rmse)) return { ready: false };
@@ -779,24 +781,34 @@
     const days = toDayList(archive);
     if (!days || days.length < 400) return say({ phase: "unavailable" });
 
-    const clim = buildClim(days);
-
     /* 12 jaar echte meetdata (Open-Meteo-archief/ERA5) voor training.
-       CHRONOLOGISCHE SPLIT VÓÓR HET TRAINEN: de meest recente 15% van de
-       patronen gaat volledig uit de trainingsset en dient als onaangeroerde
-       validatiewindow. Geen lekkage: het brein ziet die dagen nooit. */
+       SPLIT OP DAGEN, VÓÓR HET TRAINEN: de meest recente 15% van de
+       archiefdagen is een onaangeroerde validatiewindow. Patronen worden
+       verdeeld per ANKER- en DOELdag, niet per patroonrij: een patroon met
+       een anker vóór de grens maar een doel ná de grens is een validatie-
+       patroon (zo voorspelt het brein "op tijd" echte ongeschreven dagen),
+       en patronen met hun anker ná de grens worden weggegooid. Een split
+       van alleen de patroonlijst lekte doelen tot 40 dagen vooruit. */
     const trainDays = days.slice(-(12 * 365));
-    const allPatterns = buildTrainingSet(trainDays, clim);
-    const valStartIdx = Math.floor(allPatterns.inputs.length * 0.85);
-    const ds = {
-      inputs: allPatterns.inputs.slice(0, valStartIdx),
-      outputs: allPatterns.outputs.slice(0, valStartIdx),
-    };
-    const valDs = {
-      inputs: allPatterns.inputs.slice(valStartIdx),
-      outputs: allPatterns.outputs.slice(valStartIdx),
-    };
-    if (ds.inputs.length < 300) return say({ phase: "unavailable" });
+    const valDayCount = Math.max(90, Math.floor(trainDays.length * 0.15));
+    const boundaryIdx = trainDays.length - valDayCount;
+    const boundaryDate = trainDays[boundaryIdx].date;
+
+    /* Klimaatnormalen uitsluitend uit de trainingsperiode — de validatie-
+       dagen mogen ook niet indirect binnenkomen via de normalisatie. */
+    const clim = buildClim(trainDays.slice(0, boundaryIdx));
+
+    const H_MAX = HORIZONS[HORIZONS.length - 1];
+    const allPatterns = buildTrainingSet(trainDays.slice(0, boundaryIdx + H_MAX), clim);
+    const ds = { inputs: [], outputs: [] };
+    const valDs = { inputs: [], outputs: [] };
+    for (let p = 0; p < allPatterns.inputs.length; p++) {
+      if (allPatterns.anchors[p] >= boundaryDate) continue; /* anker in holdout: weg */
+      const bucket = allPatterns.targets[p] >= boundaryDate ? valDs : ds;
+      bucket.inputs.push(allPatterns.inputs[p]);
+      bucket.outputs.push(allPatterns.outputs[p]);
+    }
+    if (ds.inputs.length < 300 || valDs.inputs.length < 60) return say({ phase: "unavailable" });
 
     const net = new Neural.MLP(SIZES, 2024);
     const key = "caelia_brain_" + BRAIN_VERSION + "_" + Number(lat).toFixed(2) + "_" + Number(lon).toFixed(2);
@@ -809,6 +821,7 @@
     if (!warm && window.ClimoraFederate) {
       try {
         collective = window.ClimoraFederate.warmFor(lat, lon);
+        if (collective && collective.brainVersion !== BRAIN_VERSION) collective = null; /* oude breinversie: niet vertrouwen */
         if (collective) {
           net.W = JSON.parse(JSON.stringify(collective.W));
           net.B = JSON.parse(JSON.stringify(collective.B));
@@ -853,10 +866,31 @@
           }
           return cnt ? Math.sqrt(sq / cnt) : 1.0;
         };
+        /* Gradient Boosting vóór de poort fitten, zodat de poort het
+           COMBINEERDE eindmodel beoordeelt (netwerk + boosting) en niet
+           alleen het netwerk. */
+        let boost = { used: false };
+        try { boost = fitBoosting(ds, net); } catch { boost = { used: false }; }
+        const evalCombined = set => {
+          let sq = 0, cnt = 0;
+          const step = Math.max(1, Math.floor(set.inputs.length / 150));
+          for (let i = 0; i < set.inputs.length; i += step) {
+            const out = net.predict(set.inputs[i]);
+            let z0 = out[0], z1 = out[1];
+            if (boost.used) {
+              const b = boost.predict(set.inputs[i]);
+              z0 += Math.max(-1.5, Math.min(1.5, b[0])) * 0.3;
+              z1 += Math.max(-1.5, Math.min(1.5, b[1])) * 0.3;
+            }
+            sq += (z0 - set.outputs[i][0]) ** 2 + (z1 - set.outputs[i][1]) ** 2;
+            cnt += 2;
+          }
+          return cnt ? Math.sqrt(sq / cnt) : Infinity;
+        };
         const rmseZ = evalSet(ds);
         const valZ = evalSet(valDs);
+        const valZC = boost.used ? evalCombined(valDs) : null;
         const rmseC = Math.round(rmseZ * avgStd * 10) / 10;
-        const valC = Math.round(valZ * avgStd * 10) / 10;
 
         /* Klimaatbaseline op EXACT dezelfde validatiedagen: "voorspel" de
            klimaatgemiddelden (= z 0) en meet dezelfde fout. */
@@ -868,20 +902,28 @@
         }
         const baseZ = bCnt ? Math.sqrt(bSq / bCnt) : 1.0;
 
-        /* Kwaliteitspoort: het brein mag alleen corrigeren als het op de
-           onaangeroerde validatiedagen aantoonbaar beter is dan de
-           klimaatbaseline. Anders wint de statistiek. */
+        /* Kwaliteitspoort: de beste variant (netwerk alleen of netwerk+
+           boosting) moet op de onaangeroerde validatiedagen aantoonbaar
+           beter zijn dan de empirische klimaatbaseline. Anders wint de
+           statistiek en wordt géén enkele correctie gebruikt. */
+        const boostWins = valZC != null && Number.isFinite(valZC) && valZC < valZ;
+        const bestZ = boostWins ? valZC : valZ;
         const gate = {
-          passed: Number.isFinite(valZ) && Number.isFinite(baseZ) && valZ < baseZ,
-          validationC: valC,
+          passed: Number.isFinite(bestZ) && Number.isFinite(baseZ) && bestZ < baseZ,
+          mode: boostWins ? "netwerk+boosting" : "netwerk",
+          validationC: Math.round(bestZ * avgStd * 10) / 10,
           baselineC: Math.round(baseZ * avgStd * 10) / 10,
         };
+        /* Boosting alleen actief als hij de poort haalt én beter is dan het
+           netwerk alleen; afgekeurde correcties worden genegeerd. */
+        if (!gate.passed || !boostWins) boost = { used: false };
 
         /* Gewichten pas bewaren en delen ná een geslaagde poort —
-           afgekeurde gewichten komen nooit in de opslag of federatie. */
+           afgekeurde gewichten komen nooit in de opslag of federatie,
+           en alleen onder de nieuwe breinversie. */
         if (gate.passed) {
           Neural.saveWeights(net, key);
-          try { if (window.ClimoraFederate) window.ClimoraFederate.donate(lat, lon, net, 1); } catch { /* negeer */ }
+          try { if (window.ClimoraFederate) window.ClimoraFederate.donate(lat, lon, net, 1, BRAIN_VERSION); } catch { /* negeer */ }
         }
 
         say({ phase: "refining", progress: 0.72 });
@@ -891,9 +933,8 @@
 
         /* Tweede meningsronde: Gradient Boosting + Elman-RNN */
         say({ phase: "second_opinion", progress: 0.85, message: "Tweede meningsronde: gradient boosting + Elman-RNN…" });
-        let boost = { used: false }, rnn = { ready: false }, second = null;
+        let rnn = { ready: false }, second = null;
         try {
-          boost = fitBoosting(ds, net);
           rnn = trainElmanRNN(days, clim, recentObs);
           second = applySecondOpinion(brain.refined, boost, rnn, clim, recentObs, forecast);
         } catch { /* tweede mening mag nooit breken */ }
@@ -906,7 +947,7 @@
           weights: countWeights(SIZES),
           patterns: ds.inputs.length,
           rmseC,
-          rmseValidationC: valC,
+          rmseValidationC: gate.validationC,
           warmKind,
           warmStart: warm,
           sessions: (meta.sessions || 0) + 1,
