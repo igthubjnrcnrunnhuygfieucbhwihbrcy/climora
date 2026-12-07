@@ -1,0 +1,44 @@
+name: Kwaliteitspoort
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Lokale kwaliteitscontrole (syntax, DOM, AI-logica, bronnen)
+        run: bash check-local.sh
+      - name: CAELIA-kwaliteitspoort aanwezig (geen validatielekkage)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const src = fs.readFileSync("js/caelia.js", "utf8");
+            const must = [
+              ["valDs", "chronologische validatiewindow bestaat"],
+              ["gate.passed", "kwaliteitspoort bestaat"],
+              ["Neural.saveWeights", "gewichten opslag"],
+              ["s + SEQ < days.length - HOLDOUT", "RNN-holdout (laatste 30 dagen buiten training)"],
+              ["rnn.rmse != null && rnn.rmse < 1.0", "RNN-kwaliteitseis"],
+            ];
+            for (const [needle, why] of must) {
+              if (!src.includes(needle)) { console.error("ONTBREEKT: " + why); process.exit(1); }
+            }
+            /* Gewichten bewaren/delen mag niet vóór de poort plaatsvinden. */
+            const gateIdx = src.indexOf("if (gate.passed) {");
+            const saveIdx = src.indexOf("Neural.saveWeights(net, key);");
+            if (gateIdx === -1 || saveIdx === -1 || saveIdx < gateIdx) {
+              console.error("saveWeights staat niet binnen de geslaagde poort"); process.exit(1);
+            }
+            const main = fs.readFileSync("js/main.js", "utf8");
+            if (!main.includes("Promise.allSettled(API().OM_MODELS.map")) {
+              console.error("Open-Meteo-modellen moeten per stuk afgehandeld worden"); process.exit(1);
+            }
+            console.log("Kwaliteitspoort-asserties: alles aanwezig.");
+          '

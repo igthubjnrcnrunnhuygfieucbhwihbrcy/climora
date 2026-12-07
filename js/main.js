@@ -262,7 +262,7 @@
        ziet het weer binnen enkele seconden in plaats van na alles. */
     setLoadingStep("load_sources");
     const [modelsRes, metNoRes, min15Res, hourlyRes] = await Promise.allSettled([
-      Promise.all(API().OM_MODELS.map(m => API().fetchOmModel(loc.lat, loc.lon, m.id))),
+      Promise.allSettled(API().OM_MODELS.map(m => API().fetchOmModel(loc.lat, loc.lon, m.id))),
       API().fetchMetNo(loc.lat, loc.lon),
       API().fetchMinutely15(loc.lat, loc.lon),
       API().fetchHourly(loc.lat, loc.lon),
@@ -272,13 +272,18 @@
     const models = [];
     const sourcesOk = new Set(), sourcesFail = new Set();
     if (modelsRes.status === "fulfilled") {
-      for (const r of modelsRes.value) {
-        if (!r) continue;
-        const meta = API().OM_MODELS.find(m => m.id === r.modelId);
-        const name = meta ? meta.name : r.modelId;
-        models.push({ modelId: r.modelId, name, daily: r.daily });
-        if (r.daily && r.daily.time && r.daily.time.length) sourcesOk.add(name); else sourcesFail.add(name);
-      }
+      /* Per model apart afhandelen: één uitgevallen model mag de andere
+         zeven Open-Meteo-modellen nooit meenemen in de val. */
+      API().OM_MODELS.forEach((m, idx) => {
+        const r = modelsRes.value[idx];
+        const v = r && r.status === "fulfilled" ? r.value : null;
+        if (v && v.daily && v.daily.time && v.daily.time.length) {
+          models.push({ modelId: m.id, name: m.name, daily: v.daily });
+          sourcesOk.add(m.name);
+        } else {
+          sourcesFail.add(m.name);
+        }
+      });
     } else {
       for (const m of API().OM_MODELS) sourcesFail.add(m.name);
     }

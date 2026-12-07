@@ -44,7 +44,7 @@ niet is.
 | API | Gedeeltelijke uitval opgevangen | ✅ allSettled + per-bron foutafhandeling |
 | Voorspellingen | MAE/RMSE per horizon | 🟡 Captain registreert per lead-bucket (1–3 / 4–7 / 8–16 dag); scoreboard in UI nog tonen |
 | AI | Geen validatielekkage | ✅ Chronologische split |
-| CAELIA | Beter dan klimaatbaseline | ✅ **Kwaliteitspoort**: brein corrigeert alleen als validatie-z-RMSE < 1,0 (= beter dan klimatologie); anders statistische voorspelling behouden |
+| CAELIA | Beter dan klimaatbaseline | ✅ **Kwaliteitspoort**: brein corrigeert alleen als het op de onaangeroerde validatiedagen beter is dan de empirisch gemeten klimaatbaseline op diezelfde dagen (zie §4) |
 | Radar | Correcte frames en tijdselectie | ✅ |
 | Beveiliging | Geen bekende kritieke kwetsbaarheden | 🟡 periodiek nalopen |
 | PWA | Correcte updates + offline fallback | ✅ controllerchange-reload + offline-navigatie |
@@ -54,17 +54,37 @@ niet is.
 Voorspellingsmetriek: temperatuur MAE/RMSE (°C), neerslag MAE + Brier-score,
 wind MAE, calibratie van kansen, lange termijn vs. klimatologische normalen.
 
-## 4. Kwaliteitspoort (deze cyclus geïmplementeerd)
+## 4. Kwaliteitspoort (hersteld na review: geen validatielekkage)
 
 CAELIA's netwerk voorspelt z-afwijkingen t.o.v. het klimaatprofiel. De
-klimatologie-baseline scoort per definitie een z-RMSE van 1,0. Daarom:
+kwaliteitspoort werkt nu als volgt (na correctie van de eerste versie):
 
-- **Poort haalt** (`validatie-z-RMSE < 1,0`): CAELIA verfijnt dag 17–40.
-- **Poort mist**: de verfijning wordt genegeerd; de statistische voorspelling
-  (klimatologie + analogendagen) blijft leidend en dit wordt in het rapport
-  vastgelegd (`report.qualityGate`).
-
-Zo is de AI geen doel op zich, maar alleen actief als hij meetbaar wint.
+- **Chronologische split vóór het trainen**: de patronen worden eerst
+  chronologisch gesplitst — 85% training, de meest recente 15% is een
+  onaangeroerde validatiewindow die het brein tijdens het trainen nooit
+  ziet. Eerst trainen en dan splitten (de fout uit v1) is niet meer.
+- **Empirische baseline op exact dezelfde validatiedagen**: de klimaat-
+  baseline (z = 0 raden) wordt niet als vast getal 1,0 aangenomen maar
+  gemeten over precies dezelfde validatiedagen als de AI.
+- **Beide doelen geteld**: de poort evalueert zowel tmax als tmin
+  (elke patroon telt twee fouttermen).
+- **Gewichten pas ná een geslaagde poort bewaard en gedeeld**
+  (`Neural.saveWeights` + federatie-donatie staan binnen
+  `if (gate.passed)`). Afgekeurde gewichten komen nooit in de opslag.
+- **RNN heeft een eigen holdout**: de laatste 30 dagen van het archief
+  zitten niet in de RNN-trainsequenties; de validatie-RMSE meet dus op
+  ongeschreven dagen. Bovendien telt de RNN alleen mee als zijn
+  holdout-RMSE < 1,0 (z-units: klimaat raden scoort 1,0).
+- **Poort haalt**: CAELIA verfijnt dag 17–40.
+- **Poort mist**: de verfijning wordt genegeerd; de statistische
+  voorspelling (klimatologie + analogendagen) blijft leidend en dit
+  wordt in het rapport vastgelegd (`report.qualityGate`).
+- **CI-kwaliteitspoort**: `.github/workflows/quality.yml` draait bij
+  iedere push naar main (en bij PR's) `check-local.sh` plus asserties
+  dat de split, de poort, de RNN-holdout en de per-model foutafhandeling
+  aanwezig blijven. Eén defect Open-Meteo-model valt nu per stuk af
+  (`Promise.allSettled` per model) in plaats van de hele groep te
+  slopen.
 
 ## 5. Prioriteiten volgende uitvoeringsronde (Do)
 

@@ -605,10 +605,13 @@
     const bh = new Array(H).fill(0), by = new Array(OUTD).fill(0);
     const tanh = Math.tanh;
 
-    /* trainingssequenties (archive, lengte 24, stride 8) */
+    /* trainingssequenties (archive, lengte 24, stride 8).
+       HOLDOUT: de laatste 30 dagen blijven volledig buiten de training —
+       de validatie daaronder meet dus op ongeschreven dagen. */
     const SEQ = 24;
+    const HOLDOUT = 30;
     const starts = [];
-    for (let s = 15; s + SEQ < days.length; s += 8) starts.push(s);
+    for (let s = 15; s + SEQ < days.length - HOLDOUT; s += 8) starts.push(s);
 
     const train = () => {
       for (let e = 0; e < EPOCHS; e++) {
@@ -680,7 +683,7 @@
       why.every(r => r.every(finite)) && bh.every(finite) && by.every(finite);
     if (!weightsOk) return { ready: false }; /* ontplofte training: RNN zwijgt */
 
-    /* validatie-RMSE op laatste sequenties */
+    /* validatie-RMSE op de holdout (laatste 30 dagen — nooit in training gezien) */
     let sq = 0, cnt = 0;
     const valStart = days.length - 30;
     for (let s = valStart; s + 5 < days.length - 1; s += 5) {
@@ -736,8 +739,10 @@
           adjusted++;
         }
       }
-      /* 2. RNN-sequentie-outlook (groeit mee met de horizon, max 0,15 gewicht) */
-      if (rnn && rnn.ready && horizon >= 1) {
+      /* 2. RNN-sequentie-outlook (groeit mee met de horizon, max 0,15 gewicht).
+         Kwaliteitseis: de RNN telt alleen mee als de holdout-RMSE aantoonbaar
+         beter is dan de klimaatbaseline (z < 1,0 — z 0 is klimaat raden). */
+      if (rnn && rnn.ready && rnn.rmse != null && rnn.rmse < 1.0 && horizon >= 1) {
         const step = rnn.forecastZ[Math.min(39, horizon - 1)];
         if (step && Number.isFinite(step.zTmax) && Number.isFinite(step.zTmin)) {
           const wR = Math.min(0.15, 0.04 + horizon * 0.004);
@@ -776,9 +781,21 @@
 
     const clim = buildClim(days);
 
-    /* 12 jaar echte meetdata (Open-Meteo-archief/ERA5) voor training */
+    /* 12 jaar echte meetdata (Open-Meteo-archief/ERA5) voor training.
+       CHRONOLOGISCHE SPLIT VÓÓR HET TRAINEN: de meest recente 15% van de
+       patronen gaat volledig uit de trainingsset en dient als onaangeroerde
+       validatiewindow. Geen lekkage: het brein ziet die dagen nooit. */
     const trainDays = days.slice(-(12 * 365));
-    const ds = buildTrainingSet(trainDays, clim);
+    const allPatterns = buildTrainingSet(trainDays, clim);
+    const valStartIdx = Math.floor(allPatterns.inputs.length * 0.85);
+    const ds = {
+      inputs: allPatterns.inputs.slice(0, valStartIdx),
+      outputs: allPatterns.outputs.slice(0, valStartIdx),
+    };
+    const valDs = {
+      inputs: allPatterns.inputs.slice(valStartIdx),
+      outputs: allPatterns.outputs.slice(valStartIdx),
+    };
     if (ds.inputs.length < 300) return say({ phase: "unavailable" });
 
     const net = new Neural.MLP(SIZES, 2024);
@@ -823,36 +840,49 @@
       }),
       onDone: () => {
         if (cancelled()) return;
-        Neural.saveWeights(net, key);
-        try { if (window.ClimoraFederate) window.ClimoraFederate.donate(lat, lon, net, 1); } catch { /* negeer */ }
 
-        /* Validatie op de meest recente 15% patronen (eerlijkere fout) */
-        const valStart = Math.floor(ds.inputs.length * 0.85);
-        const evalSet = (from, to) => {
+        /* Validatie op de onaangeroerde validatiewindow (meest recente 15%,
+           buiten de training gehouden), over zowel tmax als tmin. */
+        const evalSet = set => {
           let sq = 0, cnt = 0;
-          const step = Math.max(1, Math.floor((to - from) / 150));
-          for (let i = from; i < to; i += step) {
-            const out = net.predict(ds.inputs[i]);
-            sq += (out[0] - ds.outputs[i][0]) ** 2;
-            cnt++;
+          const step = Math.max(1, Math.floor(set.inputs.length / 150));
+          for (let i = 0; i < set.inputs.length; i += step) {
+            const out = net.predict(set.inputs[i]);
+            sq += (out[0] - set.outputs[i][0]) ** 2 + (out[1] - set.outputs[i][1]) ** 2;
+            cnt += 2;
           }
-          return cnt ? Math.sqrt(sq / cnt) : 0.8;
+          return cnt ? Math.sqrt(sq / cnt) : 1.0;
         };
-        const rmseZ = evalSet(0, valStart);
-        const valZ = evalSet(valStart, ds.inputs.length);
+        const rmseZ = evalSet(ds);
+        const valZ = evalSet(valDs);
         const rmseC = Math.round(rmseZ * avgStd * 10) / 10;
         const valC = Math.round(valZ * avgStd * 10) / 10;
 
-        /* Kwaliteitspoort: doelen zijn z-afwijkingen t.o.v. klimatologie,
-           dus de klimatologie-baseline scoort per definitie z-RMSE 1,0.
-           Het brein mag alleen corrigeren als het op de onaangeraakte
-           validatiewindow (meest recente 15%, chronologisch gesplitst)
-           aantoonbaar beter is dan die baseline. Anders wint de statistiek. */
+        /* Klimaatbaseline op EXACT dezelfde validatiedagen: "voorspel" de
+           klimaatgemiddelden (= z 0) en meet dezelfde fout. */
+        let bSq = 0, bCnt = 0;
+        const bStep = Math.max(1, Math.floor(valDs.outputs.length / 150));
+        for (let i = 0; i < valDs.outputs.length; i += bStep) {
+          bSq += valDs.outputs[i][0] ** 2 + valDs.outputs[i][1] ** 2;
+          bCnt += 2;
+        }
+        const baseZ = bCnt ? Math.sqrt(bSq / bCnt) : 1.0;
+
+        /* Kwaliteitspoort: het brein mag alleen corrigeren als het op de
+           onaangeroerde validatiedagen aantoonbaar beter is dan de
+           klimaatbaseline. Anders wint de statistiek. */
         const gate = {
-          passed: Number.isFinite(valZ) && valZ < 1.0,
+          passed: Number.isFinite(valZ) && Number.isFinite(baseZ) && valZ < baseZ,
           validationC: valC,
-          baselineC: Math.round(avgStd * 10) / 10,
+          baselineC: Math.round(baseZ * avgStd * 10) / 10,
         };
+
+        /* Gewichten pas bewaren en delen ná een geslaagde poort —
+           afgekeurde gewichten komen nooit in de opslag of federatie. */
+        if (gate.passed) {
+          Neural.saveWeights(net, key);
+          try { if (window.ClimoraFederate) window.ClimoraFederate.donate(lat, lon, net, 1); } catch { /* negeer */ }
+        }
 
         say({ phase: "refining", progress: 0.72 });
 
