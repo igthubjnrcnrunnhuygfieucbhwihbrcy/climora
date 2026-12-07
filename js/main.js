@@ -40,6 +40,19 @@
   function escapeHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
+  const UI_ICON_PATHS = {
+    "cloud-rain": '<path d="M20 16.2A4.8 4.8 0 0 0 18.4 7a6.5 6.5 0 0 0-12.1 1.9A4.1 4.1 0 0 0 7 17h12"/><path d="m9 20-1 2m6-2-1 2m6-2-1 2"/>',
+    wind: '<path d="M3 8h12.5a3 3 0 1 0-2.8-4M2 12h17a3 3 0 1 1-2.8 4M4 16h6.5"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    leaf: '<path d="M20.5 3.5C11 3.5 5 6.5 5 13a5 5 0 0 0 5 5c6.5 0 9.5-6 10.5-14.5Z"/><path d="M3 21c3-5 7-8 12-11"/>',
+    "arrow-up": '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+    "arrow-down": '<path d="M12 5v14m6-6-6 6-6-6"/>',
+    droplet: '<path d="M12 2.8S5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.8 12 2.8Z"/><path d="M9 15.5a3 3 0 0 0 3 3"/>'
+  };
+  function uiIcon(name) {
+    return `<svg class="ui-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI_ICON_PATHS[name] || UI_ICON_PATHS.sun}</svg>`;
+  }
+
   function pct(arr, p) {
     const v = arr.filter(x => x != null).sort((a, b) => a - b);
     if (!v.length) return null;
@@ -543,11 +556,11 @@
 
     /* Snelle chips: max/min, vochtigheid, wind */
     const chips = [];
-    if (d0.tmax != null) chips.push(`⬆ ${u.temp(d0.tmax)}${u.tempUnit}`);
-    if (d0.tmin != null) chips.push(`⬇ ${u.temp(d0.tmin)}${u.tempUnit}`);
-    if (current && current.humidity != null) chips.push(`💧 ${Math.round(current.humidity)}%`);
-    if (current && current.wind != null) chips.push(`💨 ${u.wind(current.wind)} ${u.windUnit}`);
-    $("hero-chips").innerHTML = chips.map(c => `<span class="chip">${escapeHtml(c)}</span>`).join("");
+    if (d0.tmax != null) chips.push({ icon: "arrow-up", text: `${u.temp(d0.tmax)}${u.tempUnit}` });
+    if (d0.tmin != null) chips.push({ icon: "arrow-down", text: `${u.temp(d0.tmin)}${u.tempUnit}` });
+    if (current && current.humidity != null) chips.push({ icon: "droplet", text: `${Math.round(current.humidity)}%` });
+    if (current && current.wind != null) chips.push({ icon: "wind", text: `${u.wind(current.wind)} ${u.windUnit}` });
+    $("hero-chips").innerHTML = chips.map(c => `<span class="chip">${uiIcon(c.icon)}<span>${escapeHtml(c.text)}</span></span>`).join("");
 
     /* Droog-tot-berekening uit 15-min-nowcast */
     const dryInfo = computeDryUntil();
@@ -628,7 +641,7 @@
     const prob = current && current.precipProb != null ? current.precipProb : d0.precipProb;
     const mm = d0.precip != null ? u.precip(d0.precip) : "0.0";
     cards.push({
-      icon: "💧", label: I18N().t("ov_precip"),
+      icon: "cloud-rain", label: I18N().t("ov_precip"),
       value: `${prob != null ? Math.round(prob) : 0}%`,
       cls: prob > 60 ? "bad" : prob > 30 ? "warn" : "good",
       subs: [computeDryUntil() || "", I18N().t("ov_precip_mm", { mm })],
@@ -641,7 +654,7 @@
     const compass = I18N().COMPASS[I18N().lang] || I18N().COMPASS.nl;
     const gust = current && current.gusts != null ? current.gusts : null;
     cards.push({
-      icon: "🌬️", label: I18N().t("ov_wind"),
+      icon: "wind", label: I18N().t("ov_wind"),
       value: bft != null ? `${bft} Bft` : "—",
       cls: bft >= 8 ? "bad" : bft >= 6 ? "warn" : "",
       subs: [
@@ -654,7 +667,7 @@
     /* 3. UV-index */
     const uv = uvInfo(aq && aq.uv_index);
     cards.push({
-      icon: "🕶️", label: I18N().t("ov_uv"),
+      icon: "sun", label: I18N().t("ov_uv"),
       value: uv ? I18N().t("uv_index_label", { v: Math.round(aq.uv_index) }) : "—",
       cls: uv ? uv.cls : "",
       subs: uv ? [uv.label, uv.advice] : [],
@@ -664,7 +677,7 @@
     const aqi = aq && aq.european_aqi != null ? aqiInfo(aq.european_aqi) : null;
     const pollen = aq ? Math.max(aq.alder_pollen || 0, aq.birch_pollen || 0, aq.grass_pollen || 0) : null;
     cards.push({
-      icon: "🌿", label: I18N().t("ov_air"),
+      icon: "leaf", label: I18N().t("ov_air"),
       value: aq && aq.european_aqi != null ? I18N().t("aqi_label", { v: Math.round(aq.european_aqi) }) : "—",
       cls: aqi ? aqi.cls : "",
       subs: [aqi ? aqi.label : "", pollen != null ? (pollen > 20 ? I18N().t("pollen_high") : I18N().t("pollen_low")) : ""].filter(Boolean),
@@ -672,7 +685,7 @@
 
     $("overview-grid").innerHTML = cards.map(c => `
       <div class="card ov-card">
-        <div class="ov-label"><span class="ov-icon">${c.icon}</span>${escapeHtml(c.label)}</div>
+        <div class="ov-label"><span class="ov-icon">${uiIcon(c.icon)}</span>${escapeHtml(c.label)}</div>
         <div class="ov-value ${c.cls}">${escapeHtml(c.value)}</div>
         ${c.subs.map(s => `<div class="ov-sub">${escapeHtml(s)}</div>`).join("")}
       </div>`).join("");
@@ -821,6 +834,31 @@
 
     /* Één doorlopende lijst: dag 0–39, zelfde stijl, geen tussenkopjes of badges */
     $("daily-rows").innerHTML = all.map((d, i) => rowHtml(d, i)).join("");
+
+    /* Grafiek: maxima/minima over 40 dagen; P10–P90 alleen waar het modelspreiding is (dag 1–16). */
+    const chartCopy = {
+      nl: { title: "Temperatuurtrend", sub: "Dagelijkse maxima en minima voor de komende 40 dagen", max: "Maximum", min: "Minimum", spread: "Modelspreiding dag 1–16", foot: "De band toont de modelspreiding voor dag 1–16. Vanaf dag 17 zie je de langetermijnindicatie op basis van weersregimes.", split: "Dag 17 · lange termijn" },
+      en: { title: "Temperature trend", sub: "Daily highs and lows for the next 40 days", max: "High", min: "Low", spread: "Model spread days 1–16", foot: "The band shows model spread for days 1–16. From day 17 onward, the chart shows the long-range outlook based on weather regimes.", split: "Day 17 · long range" },
+      de: { title: "Temperaturtrend", sub: "Tägliche Höchst- und Tiefstwerte für die nächsten 40 Tage", max: "Maximum", min: "Minimum", spread: "Modellstreuung Tag 1–16", foot: "Das Band zeigt die Modellstreuung für Tag 1–16. Ab Tag 17 folgt die Langfristindikation anhand der Wetterregime.", split: "Tag 17 · langfristig" }
+    };
+    const chartText = chartCopy[I18N().lang] || chartCopy.nl;
+    $("forecast-chart-title").textContent = chartText.title;
+    $("forecast-chart-sub").textContent = chartText.sub;
+    $("forecast-legend-max").textContent = chartText.max;
+    $("forecast-legend-min").textContent = chartText.min;
+    $("forecast-legend-spread").textContent = chartText.spread;
+    $("forecast-chart-foot").textContent = chartText.foot;
+    const chartTicks = new Set([0, 6, 13, 20, 27, 34, all.length - 1]);
+    const chartPoints = all.map((d, i) => ({
+      tmax: d.tmax == null ? null : u.temp(d.tmax),
+      tmin: d.tmin == null ? null : u.temp(d.tmin),
+      p10: i < 16 && d.tmaxP10 != null ? u.temp(d.tmaxP10) : null,
+      p90: i < 16 && d.tmaxP90 != null ? u.temp(d.tmaxP90) : null,
+      label: chartTicks.has(i) ? d.date.slice(5).replace("-", "/") : ""
+    }));
+    window.ClimoraChart.drawForecastChart($("forecast-chart"), chartPoints, {
+      light: !themeIsDark(), splitIndex: 16, splitLabel: chartText.split
+    });
 
     /* Regime-outlook onder de volledige lijst (inhoudelijk, geen dag-grens) */
     const ext = state.extended;

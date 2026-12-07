@@ -257,5 +257,101 @@
     ctx.fillText("24 uur", width - padX - 28, height - 6);
   }
 
-  window.ClimoraChart = { drawTempChart, drawHourlyChart, drawSunArc };
+  /* 40-daagse temperatuurtrend: maximum/minimum + modelspreiding dag 1–16. */
+  function drawForecastChart(canvas, points, opts) {
+    const o = opts || {};
+    if (!canvas || !points || points.length < 2) return;
+    const { ctx, width, height } = setupCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+    const values = [];
+    points.forEach(p => [p.tmin, p.tmax, p.p10, p.p90].forEach(v => { if (Number.isFinite(v)) values.push(v); }));
+    if (!values.length) return;
+
+    let lo = Math.floor((Math.min(...values) - 1) / 5) * 5;
+    let hi = Math.ceil((Math.max(...values) + 1) / 5) * 5;
+    if (hi <= lo) hi = lo + 5;
+    const padL = 39, padR = 14, padT = 18, padB = 31;
+    const iw = Math.max(10, width - padL - padR), ih = Math.max(10, height - padT - padB);
+    const x = i => padL + (i / (points.length - 1)) * iw;
+    const y = v => padT + (1 - (v - lo) / (hi - lo)) * ih;
+    const grid = o.light ? "rgba(74,112,163,.13)" : "rgba(151,177,211,.13)";
+    const label = o.light ? "#72849c" : "#9aadc6";
+    const high = "#f28a45", low = "#438ce8";
+
+    ctx.font = '10px "Nunito", system-ui';
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = grid;
+    ctx.fillStyle = label;
+    for (let s = 0; s <= 4; s++) {
+      const v = lo + (hi - lo) * s / 4;
+      const yy = y(v);
+      ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(width - padR, yy); ctx.stroke();
+      ctx.fillText(`${Math.round(v)}°`, 4, yy + 3);
+    }
+
+    /* Modelband uitsluitend over de eerste 16 dagen; dag 17–40 is een regime-outlook. */
+    const split = Number.isFinite(o.splitIndex) ? Math.max(1, Math.min(points.length - 1, o.splitIndex)) : points.length;
+    const band = points.slice(0, split);
+    if (band.some(p => Number.isFinite(p.p10) && Number.isFinite(p.p90))) {
+      ctx.beginPath();
+      band.forEach((p, i) => {
+        const v = Number.isFinite(p.p90) ? p.p90 : p.tmax;
+        if (!Number.isFinite(v)) return;
+        i === 0 ? ctx.moveTo(x(i), y(v)) : ctx.lineTo(x(i), y(v));
+      });
+      for (let i = band.length - 1; i >= 0; i--) {
+        const p = band[i], v = Number.isFinite(p.p10) ? p.p10 : p.tmax;
+        if (Number.isFinite(v)) ctx.lineTo(x(i), y(v));
+      }
+      ctx.closePath();
+      ctx.fillStyle = o.light ? "rgba(76,145,232,.18)" : "rgba(76,145,232,.22)";
+      ctx.fill();
+    }
+
+    const drawLine = (key, color) => {
+      ctx.beginPath();
+      let started = false;
+      points.forEach((p, i) => {
+        const v = p[key];
+        if (!Number.isFinite(v)) return;
+        if (!started) { ctx.moveTo(x(i), y(v)); started = true; }
+        else ctx.lineTo(x(i), y(v));
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    };
+    drawLine("tmax", high);
+    drawLine("tmin", low);
+
+    /* Overgang tussen verwachting en lange-termijnregimes. */
+    if (split < points.length) {
+      const sx = x(split - .5);
+      ctx.save();
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = o.light ? "rgba(89,116,153,.55)" : "rgba(157,180,210,.55)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(sx, padT); ctx.lineTo(sx, padT + ih); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = label;
+      ctx.textAlign = "center";
+      ctx.font = '700 9px "Nunito", system-ui';
+      ctx.fillText(o.splitLabel || "Long range", Math.min(width - 48, sx + 48), padT + 10);
+      ctx.restore();
+    }
+
+    /* x-as labels worden door de aanroeper geselecteerd; zo blijven ze leesbaar op mobiel. */
+    ctx.fillStyle = label;
+    ctx.font = '10px "Nunito", system-ui';
+    ctx.textAlign = "center";
+    points.forEach((p, i) => {
+      if (!p.label) return;
+      const xx = Math.max(padL + 15, Math.min(width - padR - 15, x(i)));
+      ctx.fillText(p.label, xx, height - 8);
+    });
+  }
+
+  window.ClimoraChart = { drawTempChart, drawHourlyChart, drawSunArc, drawForecastChart };
 })();
