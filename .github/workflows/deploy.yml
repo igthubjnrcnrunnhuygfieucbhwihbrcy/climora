@@ -27,5 +27,10 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
+      # De artifact-metadata-API is soms pas een paar seconden na de
+      # upload consistent; deploy-pages heeft geen interne retry en kreeg
+      # anders "Found 0 artifact(s)". Kleine wachttijd lost dat op.
+      - name: Kort wachten tot de artifact-metadata beschikbaar is
+        run: sleep 20
       - id: deployment
         uses: actions/deploy-pages@v4
