@@ -479,9 +479,14 @@
       }
     }
 
-    /* Weericoon + dynamische hemel-achtergrond */
+    /* Weericoon + dynamische hemel-achtergrond + scène-landschap */
     $("hero-icon").innerHTML = window.ClimoraIcons.svg(heroCode, dayNow);
     $("hero-card").className = "hero-card " + skyClass(heroCode, dayNow);
+    const scene = $("hero-scene");
+    if (scene) {
+      scene.style.backgroundImage = `url("assets/scenes/${sceneFor(heroCode)}.svg")`;
+      scene.classList.toggle("scene-night", !dayNow);
+    }
 
     /* Snelle chips: max/min, vochtigheid, wind */
     const chips = [];
@@ -531,6 +536,18 @@
     const rise = parse(d0.sunrise), set = parse(d0.sunset);
     if (rise == null || set == null) return nowMin >= 7 * 60 && nowMin < 20 * 60;
     return nowMin >= rise && nowMin < set;
+  }
+
+  /* Weertype -> scène-landschap achter de hero */
+  function sceneFor(code) {
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+    if (code >= 95) return "storm";
+    if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
+    if (code >= 51 && code <= 57) return "drizzle";
+    if (code === 45 || code === 48) return "fog";
+    if (code === 3) return "cloudy";
+    if (code === 1 || code === 2) return "partly";
+    return "clear";
   }
 
   function skyClass(code, day) {

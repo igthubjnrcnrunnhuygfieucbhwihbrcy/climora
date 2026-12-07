@@ -280,6 +280,38 @@ canvas { animation: rise 0.6s ease both; }
 .err-inner strong { font-size: 0.95rem; }
 .err-inner span { flex: 1 1 14em; }
 
+/* ── Weer-scène achter de hero: levend landschap per weertype ──
+   (zonnig / bewolkt / regen / mist / onweer / sneeuw …), met een
+   afscherming zodat de tekst er steeds leesbaar bovenop blijft. */
+.hero-card { overflow: hidden; }
+.hero-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  transition: background-image 0.6s ease;
+}
+.hero-scene::after {
+  /* leesbaarheidsscherm: donkerder bovenin waar de tekst zit */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 30, 60, 0.42) 0%, rgba(15, 30, 60, 0.18) 55%, rgba(15, 30, 60, 0.30) 100%);
+}
+.hero-scene.scene-night {
+  filter: brightness(0.58) saturate(0.75);
+}
+.hero-scene.scene-night::after {
+  background: linear-gradient(180deg, rgba(8, 14, 38, 0.55) 0%, rgba(8, 14, 38, 0.30) 60%, rgba(8, 14, 38, 0.45) 100%);
+}
+.hero-card > :not(.hero-scene) {
+  position: relative;
+  z-index: 1;
+}
+.hero-card::before { z-index: 2; } /* glans blijft bovenop de scène */
+
 /* ── Favorieten: chips onder de topbar ── */
 .fav-strip {
   display: flex;

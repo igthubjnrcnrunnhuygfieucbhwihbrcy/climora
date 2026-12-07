@@ -4,7 +4,7 @@
    gepusht). Versie ophogen bij wijzigingen in de shell-bestanden. */
 "use strict";
 
-const CACHE = "climora-shell-v20261204j";
+const CACHE = "climora-shell-v20261204k";
 
 const SHELL = [
   "./",
@@ -17,6 +17,14 @@ const SHELL = [
   "./assets/icon-192.png",
   "./assets/icon-512.png",
   "./assets/icon-maskable-512.png",
+  "./assets/scenes/clear.svg",
+  "./assets/scenes/partly.svg",
+  "./assets/scenes/cloudy.svg",
+  "./assets/scenes/fog.svg",
+  "./assets/scenes/drizzle.svg",
+  "./assets/scenes/rain.svg",
+  "./assets/scenes/storm.svg",
+  "./assets/scenes/snow.svg",
   "./css/style.css",
   "./css/ui-refresh.css",
   "./css/theme.css",
