@@ -19,6 +19,7 @@
     hourly: [],
     air: null,
     warnings: [],
+    hoursExpanded: false,
     units: null,
     caeliaInfo: null,
   };
@@ -555,14 +556,11 @@
     /* Mini-radar + samenvatting */
     $("radar-mini-title").textContent = I18N().t("radar_title", { loc: loc.name });
     const next3 = state.min15.slice(0, 12);
+    $("radar-summary").textContent = rainSentence(next3);
     const rainingNow = next3.length && (next3[0].precip || 0) > 0.05;
-    $("radar-summary").textContent = rainingNow
-      ? I18N().t("rain_header", { hours: 2 }).replace(/^Regen nu en straks.*$/, I18N().t("rain_continues", { int: I18N().t("rain_normal"), hours: 2 }))
-      : I18N().t("no_rain_active");
-    const nextRain = next3.findIndex((s, i) => i > 0 && (s.precip || 0) > 0.05);
-    $("radar-next").textContent = nextRain === -1 && !rainingNow
-      ? I18N().t("next_rain", { pct: d0.precipProb != null ? Math.round(d0.precipProb) : 0, h: 3 })
-      : nextRain > 0 ? I18N().t("rain_later", { time: next3[nextRain].timeLabel, int: I18N().t("rain_normal") }).replace(/^Rond/, I18N().t("next_rain", { pct: "", h: 3 }).split(":")[0] + ":") : "";
+    $("radar-next").textContent = !rainingNow && d0.precipProb != null
+      ? I18N().t("next_rain", { pct: Math.round(d0.precipProb), h: 3 })
+      : "";
 
     /* Mini-radar in de hero-kaart */
     window.ClimoraRadar.init(loc.lat, loc.lon, "radar-mini", 7);
@@ -678,11 +676,21 @@
   function renderHours24() {
     const u = state.units;
     const loc = state.location;
-    const slots = (state.min15.length >= 12 ? state.min15.filter((_, i) => i % 2 === 0) : state.hourly).slice(0, 26);
+    /* Ingeklapt: fijne 30-minutenstappen voor de eerste dag (nowcast-kwaliteit).
+       Uitgeklapt: uurstappen tot 48 uur (uurdata is al in het geheugen). */
+    const slots = state.hoursExpanded
+      ? (state.hourly.length >= 24 ? state.hourly : state.min15.filter((_, i) => i % 4 === 0)).slice(0, 48)
+      : (state.min15.length >= 12 ? state.min15.filter((_, i) => i % 2 === 0) : state.hourly).slice(0, 26);
     if (slots.length < 2) return;
 
-    $("h-hours").textContent = I18N().t("hours_title", { loc: loc.name });
+    $("h-hours").textContent = I18N().t(state.hoursExpanded ? "hours_title_long" : "hours_title", { loc: loc.name });
     $("hours-sub").textContent = I18N().t("hours_sub");
+    const more = $("hours-more");
+    if (more) {
+      const has48 = state.hourly.length >= 24 || state.min15.length >= 48;
+      show("hours-more", has48);
+      more.textContent = I18N().t(state.hoursExpanded ? "hours_less" : "hours_more");
+    }
 
     /* Uurblokken: Nu + temp + neerslagkans */
     $("hour-strip").innerHTML = slots.map((s, i) => `
@@ -740,12 +748,33 @@
   }
 
   /* ── Nowcast-strip op de radarpagina ───────── */
+  /* Concrete regentaal (AccuWeather-patroon): wanneer droogt het op,
+     wanneer begint het — altijd afgeleid uit de 15-minutenreeks. */
+  function rainSentence(slots) {
+    const wet = s => s && (s.precip || 0) > 0.05;
+    if (!slots || !slots.length) return I18N().t("nowcast_sub");
+    const rainingNow = wet(slots[0]);
+    if (rainingNow) {
+      for (let i = 1; i < slots.length; i++) {
+        if (!wet(slots[i])) {
+          const restDry = slots.slice(i).every(s => !wet(s));
+          return I18N().t(restDry ? "dries_at" : "rain_eases", { time: slots[i].timeLabel });
+        }
+      }
+      return I18N().t("rain_last_hours", { h: 3 });
+    }
+    const idx = slots.findIndex(wet);
+    if (idx > 0) return I18N().t("dry_until", { time: slots[idx].timeLabel });
+    if (idx === 0) return I18N().t("rain_soon");
+    return I18N().t("dry_foreseeable", { h: 3 });
+  }
+
   function renderNowcast() {
     const u = state.units;
     const slots = (state.min15.length ? state.min15 : []).slice(0, 32);
     if (!slots.length) return;
     $("nowcast-title").textContent = I18N().t("nowcast_title");
-    $("nowcast-sub").textContent = I18N().t("nowcast_sub");
+    $("nowcast-sub").textContent = rainSentence(state.min15.slice(0, 12));
     $("nowcast-strip").innerHTML = slots.map((s, i) => {
       const mm = s.precip || 0;
       const drizzle = mm > 0 && mm <= 0.4;
@@ -978,6 +1007,13 @@
     });
     $("brand-loc").addEventListener("click", () => switchPage("home"));
     $("btn-open-radar").addEventListener("click", () => switchPage("radar"));
+    /* Tik op de mini-radar opent de volledige radar (Buienradar-patroon). */
+    $("radar-mini").addEventListener("click", () => switchPage("radar"));
+    /* Uurverwachting uitschuiven naar 48 uur */
+    $("hours-more").addEventListener("click", () => {
+      state.hoursExpanded = !state.hoursExpanded;
+      renderHours24();
+    });
     $("week-strip").addEventListener("click", e => {
       if (e.target.closest(".week-cell")) switchPage("days40");
     });

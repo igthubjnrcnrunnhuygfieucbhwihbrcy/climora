@@ -177,6 +177,36 @@ body::after {
 }
 .warnings.code-rood { background: rgba(254, 226, 226, 0.9) !important; }
 .warnings.code-oranje { background: rgba(255, 237, 213, 0.9) !important; }
+/* BOM/NOAA-patroon: bij oranje/rood mag je de waarschuwing NIET missen
+   \u2014 breder, vaster bovenaan en zwaarder letter. */
+.warnings.code-oranje,
+.warnings.code-rood {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 40;
+  margin-inline: -0.5rem;
+  padding: 0.9rem 1.1rem;
+  font-size: 1.02em;
+  box-shadow: 0 14px 40px rgba(120, 53, 15, 0.35) !important;
+}
+.warnings.code-rood { border-color: #ef4444 !important; }
+.warnings.code-oranje { border-color: #f59e0b !important; }
+
+/* Uurverwachting: uitschuiven naar 48 uur */
+.hours-toggle {
+  display: block;
+  margin: 0.5rem auto 0;
+  padding: 0.35em 1.1em;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hours-toggle:hover { background: rgba(255, 255, 255, 0.22); }
 
 /* ── Entrances: zachte rise bij laden & paginawissel ── */
 @keyframes rise {
@@ -363,6 +393,9 @@ canvas { animation: rise 0.6s ease both; }
   font-size: 0.8rem;
   letter-spacing: 0.02em;
 }
+
+/* ── Mini-radar: tik opent de volledige radar ── */
+.radar-mini { cursor: pointer; }
 
 /* ── Meldingen-bel: aanzet als waarschuwingsmeldingen aan staan ── */
 .notify-toggle svg { width: 18px; height: 18px; }

@@ -52,7 +52,9 @@
       inst.idx = idx;
       setupSlider(elementId);
       showFrame(inst, elementId);
-      if (!mini) play(elementId, true);
+      /* Beide kaarten lopen automatisch door; de mini-radar niet in de
+         stille modus (geen beweging als de gebruiker rust vraagt). */
+      if (!mini || !document.body.classList.contains("no-anim")) play(elementId, true);
     } catch {
       /* radar niet beschikbaar — kaart blijft werken */
     }
@@ -98,6 +100,7 @@
     if (on) {
       inst.timer = setInterval(() => {
         if (instances.get(elementId) !== inst) { clearInterval(inst.timer); return; }
+        if (document.hidden) return; /* batterij sparen bij verborgen tab */
         if (!inst.frames.length) return;
         inst.idx = (inst.idx + 1) % inst.frames.length;
         const slider = document.getElementById("radar-slider");
