@@ -87,6 +87,10 @@ main { max-width: 1440px !important; padding-top: 27px !important; }
   background: linear-gradient(100deg, rgba(7,24,51,.18), transparent 75%);
 }
 .hero-card > * { position: relative; z-index: 1; }
+/* De weer-scène moet absoluut vóór de kaart blijven (herstel: de regel
+   hierboven schoof de scène de tekstflow in en maakte de afbeelding
+   onzichtbaar). */
+.hero-card > .hero-scene { position: absolute; inset: 0; z-index: 0; }
 .hero-verdict { font-weight: 850 !important; letter-spacing: -.025em; }
 .hero-temp { font-weight: 900 !important; letter-spacing: -.075em !important; text-shadow: 0 3px 18px rgba(0,0,0,.12); }
 .hero-icon svg { filter: drop-shadow(0 8px 16px rgba(0,0,0,.22)) !important; }
@@ -170,15 +174,15 @@ main { max-width: 1440px !important; padding-top: 27px !important; }
 .temp-bar > span { background: linear-gradient(90deg,#4d91ea 0%,#8bb9f6 48%,#f8a35d 100%) !important; }
 
 .forecast-visual {
-  margin: 15px 0 19px;
-  padding: 18px 18px 12px;
+  margin: 12px 0 14px;
+  padding: 13px 14px 9px;
   border: 1px solid rgba(132,161,199,.2);
   border-radius: 18px;
   background: linear-gradient(145deg,rgba(246,250,255,.96),rgba(255,255,255,.92));
   overflow: hidden;
 }
-.forecast-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 4px; }
-.forecast-head h3 { margin: 0; color: var(--v6-ink); font-size: 1rem; font-weight: 900; letter-spacing: -.035em; }
+.forecast-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 2px; }
+.forecast-head h3 { margin: 0; color: var(--v6-ink); font-size: .92rem; font-weight: 900; letter-spacing: -.035em; }
 .forecast-head p { margin: 4px 0 0; color: var(--v6-muted); font-size: .78rem; line-height: 1.45; }
 .forecast-legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; color: #637793; font-size: .72rem; font-weight: 750; }
 .forecast-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -187,7 +191,7 @@ main { max-width: 1440px !important; padding-top: 27px !important; }
 .forecast-legend .legend-min { background: #438ce8; }
 .forecast-legend .legend-spread { width: 14px; height: 10px; border-radius: 4px; background: rgba(75,145,232,.2); border: 1px solid rgba(75,145,232,.24); }
 .forecast-chart-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #c4d5ec transparent; }
-.forecast-plot { min-width: 720px; width: 100%; }
+.forecast-plot { min-width: 620px; width: 100%; }
 .forecast-plot canvas { width: 100%; }
 .forecast-foot { margin: 5px 0 0; color: #71839b; font-size: .73rem; line-height: 1.45; }
 

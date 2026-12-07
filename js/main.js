@@ -843,11 +843,9 @@
     };
     const chartText = chartCopy[I18N().lang] || chartCopy.nl;
     $("forecast-chart-title").textContent = chartText.title;
-    $("forecast-chart-sub").textContent = chartText.sub;
     $("forecast-legend-max").textContent = chartText.max;
     $("forecast-legend-min").textContent = chartText.min;
     $("forecast-legend-spread").textContent = chartText.spread;
-    $("forecast-chart-foot").textContent = chartText.foot;
     const chartTicks = new Set([0, 6, 13, 20, 27, 34, all.length - 1]);
     const chartPoints = all.map((d, i) => ({
       tmax: d.tmax == null ? null : u.temp(d.tmax),
