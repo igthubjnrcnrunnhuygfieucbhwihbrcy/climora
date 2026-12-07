@@ -298,7 +298,7 @@ canvas { animation: rise 0.6s ease both; }
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(15, 30, 60, 0.42) 0%, rgba(15, 30, 60, 0.18) 55%, rgba(15, 30, 60, 0.30) 100%);
+  background: linear-gradient(180deg, rgba(15, 30, 60, 0.52) 0%, rgba(15, 30, 60, 0.24) 55%, rgba(15, 30, 60, 0.34) 100%);
 }
 .hero-scene.scene-night {
   filter: brightness(0.58) saturate(0.75);

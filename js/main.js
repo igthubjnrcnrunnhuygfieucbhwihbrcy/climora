@@ -484,7 +484,7 @@
     $("hero-card").className = "hero-card " + skyClass(heroCode, dayNow);
     const scene = $("hero-scene");
     if (scene) {
-      scene.style.backgroundImage = `url("assets/scenes/${sceneFor(heroCode)}.svg")`;
+      scene.style.backgroundImage = `url("assets/scenes/${sceneFor(heroCode)}.jpg")`;
       scene.classList.toggle("scene-night", !dayNow);
     }
 
