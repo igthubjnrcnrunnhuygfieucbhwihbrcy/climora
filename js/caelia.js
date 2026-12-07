@@ -843,6 +843,17 @@
         const rmseC = Math.round(rmseZ * avgStd * 10) / 10;
         const valC = Math.round(valZ * avgStd * 10) / 10;
 
+        /* Kwaliteitspoort: doelen zijn z-afwijkingen t.o.v. klimatologie,
+           dus de klimatologie-baseline scoort per definitie z-RMSE 1,0.
+           Het brein mag alleen corrigeren als het op de onaangeraakte
+           validatiewindow (meest recente 15%, chronologisch gesplitst)
+           aantoonbaar beter is dan die baseline. Anders wint de statistiek. */
+        const gate = {
+          passed: Number.isFinite(valZ) && valZ < 1.0,
+          validationC: valC,
+          baselineC: Math.round(avgStd * 10) / 10,
+        };
+
         say({ phase: "refining", progress: 0.72 });
 
         const recentObs = days.slice(-30);
@@ -885,9 +896,19 @@
           samples: ds.inputs.length, lastTrained: report.lastTrained,
         });
 
-        /* Verfijnde dagen teruggeven: 0-16 ensemble, 17-40 CAELIA */
-        const refinedAI = physics.refined.filter(d => d.source === "caelia");
-        say({ phase: "ready", progress: 1, extended: refinedAI, report });
+        /* Verfijnde dagen teruggeven: 0-16 ensemble, 17-40 CAELIA —
+           maar alleen als de kwaliteitspoort haalt. Bij een misser
+           wordt de statistische voorspelling (klimatologie +
+           analogendagen) behouden en dat eerlijk gemeld. */
+        const refinedAI = gate.passed
+          ? physics.refined.filter(d => d.source === "caelia")
+          : extended.filter(d => d && d.date && d.tmax != null);
+        report.qualityGate = gate;
+        say({
+          phase: "ready", progress: 1, extended: refinedAI, report,
+          message: gate.passed ? null
+            : "Het brein scoort deze sessie niet beter dan klimatologie — de statistische verwachting blijft leidend.",
+        });
       },
     });
   }
