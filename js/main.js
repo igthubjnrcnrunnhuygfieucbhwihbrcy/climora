@@ -154,7 +154,13 @@
       const rev = await API().reverseGeocode(gps.lat, gps.lon);
       return Object.assign(gps, rev);
     } catch {
-      return await API().ipLocate();
+      try {
+        return await API().ipLocate();
+      } catch {
+        /* GPS en ip-locatie allebei mislukt (bijv. alles geblokkeerd):
+           start gewoon op met een vaste plek i.p.v. een crash in boot. */
+        return { lat: 52.2215, lon: 6.8937, name: "Enschede", country: "Nederland", countryCode: "NL" };
+      }
     }
   }
 
@@ -167,6 +173,11 @@
     el.innerHTML = `<div class="err-inner"><strong>${escapeHtml(title)}</strong>` +
       `<span>${escapeHtml(body)}</span>` +
       `<button id="err-retry" class="btn-secondary">${escapeHtml(I18N().t("error_retry"))}</button></div>`;
+    /* De banner zit in app-root; tijdens een mislukte boot staat dat nog
+       verborgen achter het laadscherm — dan zou de melding onzichtbaar zijn
+       en de bezoeker voor eeuwig "laden" kijken. */
+    show("app-root", true);
+    show("loading", false);
     show("error-banner", true);
   }
 
@@ -1156,7 +1167,9 @@
       I18N().setLang(e.target.value);
       renderStaticTexts();
       renderFavs();
-      if (state.location) loadWeather();
+      /* Alle teksten komen uit i18n en alle cijfers uit de cache — de
+         bronnen hoeven bij een taalwissel niet opnieuw opgehaald te worden. */
+      if (state.location) renderAll(false);
     });
 
     $("error-banner").addEventListener("click", e => {
@@ -1279,5 +1292,10 @@
     await loadWeather();
   }
 
-  boot();
+  boot().catch(() => {
+    /* Onafgevangen fout tijdens het opstarten: melding tonen i.p.v. een
+       eindeloos laadscherm. */
+    try { showError(I18N().t("error_title"), I18N().t("error_body")); }
+    catch { /* zelfs het tonen mag nooit crashen */ }
+  });
 })();
