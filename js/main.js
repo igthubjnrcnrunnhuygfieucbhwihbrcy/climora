@@ -848,25 +848,53 @@
 
     /* Grafiek: maxima/minima over 40 dagen; P10–P90 alleen waar het modelspreiding is (dag 1–16). */
     const chartCopy = {
-      nl: { title: "Temperatuurtrend", sub: "Dagelijkse maxima en minima voor de komende 40 dagen", max: "Maximum", min: "Minimum", spread: "Modelspreiding dag 1–16", foot: "De band toont de modelspreiding voor dag 1–16. Vanaf dag 17 zie je de langetermijnindicatie op basis van weersregimes.", split: "Dag 17 · lange termijn" },
-      en: { title: "Temperature trend", sub: "Daily highs and lows for the next 40 days", max: "High", min: "Low", spread: "Model spread days 1–16", foot: "The band shows model spread for days 1–16. From day 17 onward, the chart shows the long-range outlook based on weather regimes.", split: "Day 17 · long range" },
-      de: { title: "Temperaturtrend", sub: "Tägliche Höchst- und Tiefstwerte für die nächsten 40 Tage", max: "Maximum", min: "Minimum", spread: "Modellstreuung Tag 1–16", foot: "Das Band zeigt die Modellstreuung für Tag 1–16. Ab Tag 17 folgt die Langfristindikation anhand der Wetterregime.", split: "Tag 17 · langfristig" }
+      nl: { title: "Temperatuurtrend", sub: "Dagelijkse maxima en minima voor de komende 40 dagen", max: "Maximum", min: "Minimum", spread: "Modelspreiding dag 1–16", foot: "De band toont de modelspreiding voor dag 1–16. Vanaf dag 17 zie je de langetermijnindicatie op basis van weersregimes.", clim: "Klimaatnormaal", split: "Dag 17 · lange termijn" },
+      en: { title: "Temperature trend", sub: "Daily highs and lows for the next 40 days", max: "High", min: "Low", spread: "Model spread days 1–16", foot: "The band shows model spread for days 1–16. From day 17 onward, the chart shows the long-range outlook based on weather regimes.", clim: "Climate normal", split: "Day 17 · long range" },
+      de: { title: "Temperaturtrend", sub: "Tägliche Höchst- und Tiefstwerte für die nächsten 40 Tage", max: "Maximum", min: "Minimum", spread: "Modellstreuung Tag 1–16", foot: "Das Band zeigt die Modellstreuung für Tag 1–16. Ab Tag 17 folgt die Langfristindikation anhand der Wetterregime.", clim: "Klimamittel", split: "Tag 17 · langfristig" }
     };
     const chartText = chartCopy[I18N().lang] || chartCopy.nl;
     $("forecast-chart-title").textContent = chartText.title;
     $("forecast-legend-max").textContent = chartText.max;
     $("forecast-legend-min").textContent = chartText.min;
     $("forecast-legend-spread").textContent = chartText.spread;
+    const climChipTxt = document.getElementById("forecast-legend-clim-text");
+    if (climChipTxt) climChipTxt.textContent = chartText.clim;
     const chartTicks = new Set([0, 6, 13, 20, 27, 34, all.length - 1]);
     const chartPoints = all.map((d, i) => ({
       tmax: d.tmax == null ? null : u.temp(d.tmax),
       tmin: d.tmin == null ? null : u.temp(d.tmin),
-      p10: i < 16 && d.tmaxP10 != null ? u.temp(d.tmaxP10) : null,
-      p90: i < 16 && d.tmaxP90 != null ? u.temp(d.tmaxP90) : null,
+      p10: i < 16 && d.tmaxP10 != null ? u.temp(d.tmaxP10) : (i < 16 && d.tmax != null ? u.temp(d.tmax) : null),
+      p90: i < 16 && d.tmaxP90 != null ? u.temp(d.tmaxP90) : (i < 16 && d.tmax != null ? u.temp(d.tmax) : null),
+      precip: d.precipProb != null ? Math.max(0, Math.min(1, d.precipProb / 100)) : null,
+      regime: d.regime || null,
+      date: d.date,
       label: chartTicks.has(i) ? d.date.slice(5).replace("-", "/") : ""
     }));
+    /* Klimaatnormaal uit het eigen 40-jarig archief: gemiddelde van de
+       tmax/tmin-normalen van elke kalenderdag (schakelbaar via de legenda). */
+    const prof = state.caeliaProfile;
+    const clim = prof ? all.map(d => {
+      const p = prof[dayOfYearNum(d.date)];
+      return p && p.tmaxMean != null && p.tminMean != null ? u.temp((p.tmaxMean + p.tminMean) / 2) : null;
+    }) : null;
+    const regLang = I18N().lang;
+    const regimeName = key => {
+      const meta = I18N().REGIME_META[key];
+      return meta ? (meta[regLang] || meta.nl).name : key;
+    };
     window.ClimoraChart.drawForecastChart($("forecast-chart"), chartPoints, {
-      light: !themeIsDark(), splitIndex: 16, splitLabel: chartText.split
+      light: !themeIsDark(), splitIndex: 16, splitLabel: chartText.split,
+      clim,
+      showClim: !document.getElementById("forecast-legend-clim").classList.contains("legend-off"),
+      regimeName,
+      onSelect: i => {
+        const row = document.querySelectorAll("#daily-rows .day-row")[i];
+        if (!row) return;
+        row.scrollIntoView({ behavior: "smooth", block: "center" });
+        row.classList.remove("flash");
+        void row.offsetWidth;
+        row.classList.add("flash");
+      }
     });
 
     /* Regime-outlook onder de volledige lijst (inhoudelijk, geen dag-grens) */
@@ -1170,6 +1198,14 @@
       /* Alle teksten komen uit i18n en alle cijfers uit de cache — de
          bronnen hoeven bij een taalwissel niet opnieuw opgehaald te worden. */
       if (state.location) renderAll(false);
+    });
+
+    /* Klimaatnormaal in de 40-daagse grafiek aan/uit. */
+    const climChip = document.getElementById("forecast-legend-clim");
+    if (climChip) climChip.addEventListener("click", () => {
+      climChip.classList.toggle("legend-off");
+      climChip.setAttribute("aria-pressed", climChip.classList.contains("legend-off") ? "false" : "true");
+      if (state.daily.length || state.extended.length) renderDays40();
     });
 
     $("error-banner").addEventListener("click", e => {

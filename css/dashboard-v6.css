@@ -190,6 +190,12 @@ main { max-width: 1440px !important; padding-top: 27px !important; }
 .forecast-legend .legend-max { background: #f28a45; }
 .forecast-legend .legend-min { background: #438ce8; }
 .forecast-legend .legend-spread { width: 14px; height: 10px; border-radius: 4px; background: rgba(75,145,232,.2); border: 1px solid rgba(75,145,232,.24); }
+.forecast-legend .legend-clim { width: 16px; height: 0; border-top: 2px dashed #8aa2bd; }
+.forecast-legend .legend-toggle { cursor: pointer; user-select: none; border-radius: 8px; padding: 2px 5px; transition: opacity .15s, background .15s; }
+.forecast-legend .legend-toggle:hover { background: rgba(120,150,190,.14); }
+.forecast-legend .legend-toggle.legend-off { opacity: .4; }
+.day-row.flash { animation: rowFlash 1.6s ease; }
+@keyframes rowFlash { 0%, 55% { background: rgba(84,140,220,.16); } 100% { background: transparent; } }
 .forecast-chart-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #c4d5ec transparent; }
 .forecast-plot { min-width: 620px; width: 100%; }
 .forecast-plot canvas { width: 100%; }

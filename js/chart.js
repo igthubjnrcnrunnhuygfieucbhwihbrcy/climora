@@ -257,20 +257,95 @@
     ctx.fillText("24 uur", width - padX - 28, height - 6);
   }
 
-  /* 40-daagse temperatuurtrend: maximum/minimum + modelspreiding dag 1–16. */
+    /* Monotone kubische spline (Fritsch–Carlson): glad zonder te overshooten. */
+  function splineTo(ctx, xs, ys, noMove) {
+    const n = xs.length;
+    if (n < 2) return;
+    if (n === 2) {
+      if (!noMove) ctx.moveTo(xs[0], ys[0]);
+      ctx.lineTo(xs[1], ys[1]);
+      return;
+    }
+    const d = [], m = new Array(n);
+    for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+      if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    if (!noMove) ctx.moveTo(xs[0], ys[0]);
+    for (let i = 0; i < n - 1; i++) {
+      const h = xs[i + 1] - xs[i];
+      ctx.bezierCurveTo(xs[i] + h / 3, ys[i] + m[i] * h / 3, xs[i + 1] - h / 3, ys[i + 1] - m[i + 1] * h / 3, xs[i + 1], ys[i + 1]);
+    }
+  }
+
+  function lineVals(points, key, x, y) {
+    const xs = [], ys = [];
+    points.forEach((p, i) => { const v = p[key]; if (Number.isFinite(v)) { xs.push(x(i)); ys.push(y(v)); } });
+    return { xs, ys };
+  }
+
+  function rr(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  /* 40-daagse meteogram: gladde max/min-lijnen, dagelijkse band, modelspreiding
+     (P10–P90) als gradiëntplume, schakelbaar klimaatnormaal, regime-zones,
+     neerslagbalkjes en hover/klik-synchronisatie met de dagenlijst. */
   function drawForecastChart(canvas, points, opts) {
-    const o = opts || {};
     if (!canvas || !points || points.length < 2) return;
+    const o = opts || {};
+    const st = canvas._fchart || (canvas._fchart = { hover: -1, showClim: true });
+    st.showClim = o.showClim !== false;
+    st.points = points;
+    st.opts = o;
+    if (!canvas._fchartWired) {
+      canvas._fchartWired = true;
+      canvas.addEventListener("mousemove", ev => {
+        const s = canvas._fchart;
+        if (!s || !s.points) return;
+        const r = canvas.getBoundingClientRect();
+        if (!r.width) return;
+        const rel = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+        const idx = Math.round(rel * (s.points.length - 1));
+        if (idx !== s.hover) { s.hover = idx; render40(canvas); }
+      });
+      canvas.addEventListener("mouseleave", () => {
+        const s = canvas._fchart;
+        if (s && s.hover !== -1) { s.hover = -1; render40(canvas); }
+      });
+      canvas.addEventListener("click", () => {
+        const s = canvas._fchart;
+        if (s && s.hover >= 0 && s.opts && typeof s.opts.onSelect === "function") s.opts.onSelect(s.hover);
+      });
+    }
+    render40(canvas);
+  }
+
+  function render40(canvas) {
+    const st = canvas._fchart;
+    if (!st || !st.points) return;
+    const o = st.opts, points = st.points;
     const { ctx, width, height } = setupCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
     const values = [];
     points.forEach(p => [p.tmin, p.tmax, p.p10, p.p90].forEach(v => { if (Number.isFinite(v)) values.push(v); }));
+    (o.clim || []).forEach(v => { if (Number.isFinite(v)) values.push(v); });
     if (!values.length) return;
 
     let lo = Math.floor((Math.min(...values) - 1) / 5) * 5;
     let hi = Math.ceil((Math.max(...values) + 1) / 5) * 5;
     if (hi <= lo) hi = lo + 5;
-    const padL = 39, padR = 14, padT = 18, padB = 31;
+    const padL = 39, padR = 14, padT = 18, padB = 44;
     const iw = Math.max(10, width - padL - padR), ih = Math.max(10, height - padT - padB);
     const x = i => padL + (i / (points.length - 1)) * iw;
     const y = v => padT + (1 - (v - lo) / (hi - lo)) * ih;
@@ -289,42 +364,92 @@
       ctx.fillText(`${Math.round(v)}°`, 4, yy + 3);
     }
 
-    /* Modelband uitsluitend over de eerste 16 dagen; dag 17–40 is een regime-outlook. */
     const split = Number.isFinite(o.splitIndex) ? Math.max(1, Math.min(points.length - 1, o.splitIndex)) : points.length;
-    const band = points.slice(0, split);
-    if (band.some(p => Number.isFinite(p.p10) && Number.isFinite(p.p90))) {
-      ctx.beginPath();
-      band.forEach((p, i) => {
-        const v = Number.isFinite(p.p90) ? p.p90 : p.tmax;
-        if (!Number.isFinite(v)) return;
-        i === 0 ? ctx.moveTo(x(i), y(v)) : ctx.lineTo(x(i), y(v));
-      });
-      for (let i = band.length - 1; i >= 0; i--) {
-        const p = band[i], v = Number.isFinite(p.p10) ? p.p10 : p.tmax;
-        if (Number.isFinite(v)) ctx.lineTo(x(i), y(v));
+
+    /* Regime-zones (dag 17–40): zachte om-en-om tinting met korte zonelabels. */
+    if (typeof o.regimeName === "function" && split < points.length) {
+      let s0 = split, zone = 0;
+      for (let i = split + 1; i <= points.length; i++) {
+        if (i < points.length && points[i].regime === points[s0].regime) continue;
+        const x0 = x(Math.max(0, s0 - .5)), x1 = x(i - .5);
+        ctx.fillStyle = o.light
+          ? (zone % 2 ? "rgba(120,150,200,.05)" : "rgba(120,150,200,.10)")
+          : (zone % 2 ? "rgba(160,190,230,.05)" : "rgba(160,190,230,.11)");
+        ctx.fillRect(x0, padT, x1 - x0, ih);
+        const key0 = points[s0].regime;
+        if (x1 - x0 >= 64 && key0) {
+          ctx.fillStyle = label;
+          ctx.font = '700 9px "Nunito", system-ui';
+          ctx.textAlign = "center";
+          let nm = String(o.regimeName(key0));
+          if (ctx.measureText(nm).width > x1 - x0 - 8) {
+            while (nm.length > 4 && ctx.measureText(nm + "…").width > x1 - x0 - 8) nm = nm.slice(0, -1);
+            nm += "…";
+          }
+          ctx.fillText(nm, (x0 + x1) / 2, padT + 10);
+        }
+        zone++; s0 = i;
       }
+    }
+
+    /* Modelspreiding dag 1–16: gladde gradiëntplume (P90 boven, P10 onder). */
+    const band = points.slice(0, split);
+    const bUp = lineVals(band, "p90", x, y);
+    const bDn = lineVals(band, "p10", x, y);
+    if (bUp.xs.length > 1 && bDn.xs.length > 1) {
+      ctx.beginPath();
+      splineTo(ctx, bUp.xs, bUp.ys);
+      splineTo(ctx, bDn.xs.slice().reverse(), bDn.ys.slice().reverse(), true);
       ctx.closePath();
-      ctx.fillStyle = o.light ? "rgba(76,145,232,.18)" : "rgba(76,145,232,.22)";
+      const g = ctx.createLinearGradient(0, padT, 0, padT + ih);
+      g.addColorStop(0, o.light ? "rgba(96,152,255,.26)" : "rgba(110,160,255,.30)");
+      g.addColorStop(1, o.light ? "rgba(96,152,255,.07)" : "rgba(110,160,255,.10)");
+      ctx.fillStyle = g;
       ctx.fill();
     }
 
-    const drawLine = (key, color) => {
+    /* Dagelijkse band tussen maximum en minimum over alle 40 dagen. */
+    const up = lineVals(points, "tmax", x, y);
+    const dn = lineVals(points, "tmin", x, y);
+    if (up.xs.length > 1 && dn.xs.length > 1) {
       ctx.beginPath();
-      let started = false;
-      points.forEach((p, i) => {
-        const v = p[key];
-        if (!Number.isFinite(v)) return;
-        if (!started) { ctx.moveTo(x(i), y(v)); started = true; }
-        else ctx.lineTo(x(i), y(v));
-      });
-      ctx.strokeStyle = color;
+      splineTo(ctx, up.xs, up.ys);
+      splineTo(ctx, dn.xs.slice().reverse(), dn.ys.slice().reverse(), true);
+      ctx.closePath();
+      const rg = ctx.createLinearGradient(0, padT, 0, padT + ih);
+      rg.addColorStop(0, o.light ? "rgba(242,138,69,.10)" : "rgba(242,138,69,.13)");
+      rg.addColorStop(1, o.light ? "rgba(67,140,232,.10)" : "rgba(67,140,232,.13)");
+      ctx.fillStyle = rg;
+      ctx.fill();
+    }
+
+    /* Klimaatnormaal: gestippelde referentiecurve (schakelbaar via de legenda). */
+    if (st.showClim && o.clim) {
+      const cl = lineVals(points.map((p, i) => ({ clim: o.clim[i] })), "clim", x, y);
+      if (cl.xs.length > 1) {
+        ctx.beginPath();
+        splineTo(ctx, cl.xs, cl.ys);
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = o.light ? "rgba(96,116,140,.75)" : "rgba(172,192,216,.8)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    const drawLine = key => {
+      const lp = lineVals(points, key, x, y);
+      if (lp.xs.length < 2) return;
+      ctx.beginPath();
+      splineTo(ctx, lp.xs, lp.ys);
+      ctx.strokeStyle = key === "tmax" ? high : low;
       ctx.lineWidth = 2.8;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.stroke();
     };
-    drawLine("tmax", high);
-    drawLine("tmin", low);
+    drawLine("tmax");
+    drawLine("tmin");
 
     /* Overgang tussen verwachting en lange-termijnregimes. */
     if (split < points.length) {
@@ -338,8 +463,51 @@
       ctx.fillStyle = label;
       ctx.textAlign = "center";
       ctx.font = '700 9px "Nunito", system-ui';
-      ctx.fillText(o.splitLabel || "Long range", Math.min(width - 48, sx + 48), padT + 10);
+      ctx.fillText(o.splitLabel || "Long range", Math.min(width - 48, sx + 48), padT + 22);
       ctx.restore();
+    }
+
+    /* Neerslagkans als subbalkjes langs de onderkant. */
+    const barBase = height - 20;
+    ctx.fillStyle = o.light ? "rgba(76,145,232,.30)" : "rgba(110,165,255,.34)";
+    points.forEach((p, i) => {
+      if (!Number.isFinite(p.precip) || p.precip <= 0.01) return;
+      const bh = Math.max(2, p.precip * 17);
+      ctx.fillRect(x(i) - 2.2, barBase - bh, 4.4, bh);
+    });
+
+    /* Hover: markeer de dichtstbijzijnde dag met stippen en een tooltip. */
+    if (st.hover >= 0 && st.hover < points.length) {
+      const hx = x(st.hover), p = points[st.hover];
+      ctx.strokeStyle = o.light ? "rgba(60,90,140,.35)" : "rgba(200,215,235,.4)";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, barBase); ctx.stroke();
+      [["tmax", high], ["tmin", low]].forEach(([k, c]) => {
+        const v = p[k];
+        if (!Number.isFinite(v)) return;
+        ctx.beginPath(); ctx.arc(hx, y(v), 3.4, 0, Math.PI * 2);
+        ctx.fillStyle = c; ctx.fill();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.4; ctx.stroke();
+      });
+      const lines = [];
+      if (p.date) lines.push(p.date.slice(5).replace("-", "/"));
+      if (Number.isFinite(p.tmax) && Number.isFinite(p.tmin)) lines.push(`${Math.round(p.tmax)}° / ${Math.round(p.tmin)}°`);
+      if (Number.isFinite(p.precip) && p.precip > 0.02) lines.push(`${Math.round(p.precip * 100)}%`);
+      if (lines.length) {
+        ctx.font = '700 10px "Nunito", system-ui';
+        const tw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 14;
+        const th = lines.length * 13 + 8;
+        let bx = hx + 8;
+        if (bx + tw > width - 4) bx = hx - tw - 8;
+        const by = padT + 2;
+        ctx.fillStyle = o.light ? "rgba(255,255,255,.94)" : "rgba(23,33,51,.94)";
+        ctx.strokeStyle = o.light ? "rgba(120,150,190,.4)" : "rgba(150,175,205,.35)";
+        rr(ctx, bx, by, tw, th, 7);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = o.light ? "#33455f" : "#dbe6f5";
+        ctx.textAlign = "left";
+        lines.forEach((l, j) => ctx.fillText(l, bx + 7, by + 15 + j * 13));
+      }
     }
 
     /* x-as labels worden door de aanroeper geselecteerd; zo blijven ze leesbaar op mobiel. */
@@ -353,5 +521,5 @@
     });
   }
 
-  window.ClimoraChart = { drawTempChart, drawHourlyChart, drawSunArc, drawForecastChart };
+window.ClimoraChart = { drawTempChart, drawHourlyChart, drawSunArc, drawForecastChart, redrawForecast };
 })();
