@@ -599,7 +599,6 @@
 
     /* 24 uur + zon + weekstrip */
     renderHours24();
-    renderSun(d0);
     renderWeek();
   }
 
@@ -710,6 +709,19 @@
     const slots = state.hoursExpanded
       ? (state.hourly.length >= 24 ? state.hourly : state.min15.filter((_, i) => i % 4 === 0)).slice(0, 48)
       : (state.min15.length >= 12 ? state.min15.filter((_, i) => i % 2 === 0) : state.hourly).slice(0, 26);
+    /* Vangnet: als de 15-minuten-slots geen temperatuur bevatten, vul ze aan
+       vanuit de uurdata (zelfde datum + zelfde uur). De grafiek staat dan
+       nooit leeg terwijl de balkjes wél data tonen. */
+    if (slots.length && slots.every(s => s.temp == null) && state.hourly.length) {
+      for (const s of slots) {
+        const hr = Math.floor((s.minutes || 0) / 60);
+        const hit = state.hourly.find(h =>
+          h.temp != null && h.time && h.time.slice(0, 10) === s.date &&
+          Math.floor((h.minutes || 0) / 60) === hr);
+        if (hit) s.temp = hit.temp;
+      }
+    }
+
     if (slots.length < 2) return;
 
     $("h-hours").textContent = I18N().t(state.hoursExpanded ? "hours_title_long" : "hours_title", { loc: loc.name });
@@ -732,7 +744,9 @@
 
     /* Grafiek: blauwe lijn + neerslagstaven, piek-onderschrift */
     const points = slots.map(s => ({ tmax: s.temp, tmin: null, p10: null, p90: null, precip: s.precip, label: s.timeLabel }));
-    window.ClimoraChart.drawTempChart($("hourly-chart"), points, { light: !themeIsDark() });
+    const hourlyCv = $("hourly-chart");
+    hourlyCv._lastHourPoints = points;
+    window.ClimoraChart.drawTempChart(hourlyCv, points, { light: !themeIsDark(), sel: -1 });
 
     let peakI = 0;
     points.forEach((p, i) => { if (p.tmax != null && (points[peakI].tmax == null || p.tmax > points[peakI].tmax)) peakI = i; });
@@ -741,24 +755,6 @@
       ? I18N().t("chart_caption", { loc: loc.name, peak: u.temp(peak.tmax), time: peak.label })
       : "";
     $("chart-local").textContent = I18N().t("chart_local", { loc: loc.name });
-  }
-
-  /* ── Zon-boog ───────────────────────────────── */
-  function renderSun(d0) {
-    const parse = iso => iso ? parseInt(iso.slice(11, 13), 10) * 60 + parseInt(iso.slice(14, 16), 10) : null;
-    const rise = parse(d0.sunrise), set = parse(d0.sunset);
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-    const fmt = min => min != null ? `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}` : "—";
-    $("h-sun").textContent = I18N().t("sun_title");
-    $("sun-rise-label").textContent = I18N().t("sun_rise");
-    $("sun-set-label").textContent = I18N().t("sun_set");
-    $("sun-length-label").textContent = I18N().t("sun_length");
-    $("sun-rise").textContent = fmt(rise);
-    $("sun-set").textContent = fmt(set);
-    $("sun-length").textContent = rise != null && set != null && set > rise
-      ? I18N().t("hours_short", { n: Math.floor((set - rise) / 60), m: (set - rise) % 60 }) : "—";
-    window.ClimoraChart.drawSunArc($("sun-canvas"), rise, set, nowMin, { light: !themeIsDark() });
   }
 
   /* ── 7-daagse strip ─────────────────────────── */
@@ -1030,10 +1026,6 @@
     $("tab-days40").textContent = t("nav_40");
     $("tab-radar").textContent = t("nav_radar");
     $("h-overview").textContent = t("overview_title");
-    $("h-sun").textContent = t("sun_title");
-    $("sun-rise-label").textContent = t("sun_rise");
-    $("sun-set-label").textContent = t("sun_set");
-    $("sun-length-label").textContent = t("sun_length");
     $("h-week").textContent = t("week_title");
     $("radar-legend-label").textContent = t("radar_legend_label");
     $("h-radar").textContent = t("radar_title", { loc: loc.name });
@@ -1064,12 +1056,25 @@
     document.documentElement.lang = I18N().lang;
   }
 
+  function moveNavPill() {
+    const pill = $("nav-pill");
+    const nav = $("nav-tabs");
+    if (!pill || !nav) return;
+    const active = nav.querySelector(".nav-tab.active");
+    if (!active) { pill.style.opacity = "0"; return; }
+    pill.style.opacity = "1";
+    pill.style.left = active.offsetLeft + "px";
+    pill.style.width = active.offsetWidth + "px";
+    pill.style.height = active.offsetHeight + "px";
+  }
+
   /* ── Navigatie ─────────────────────────────────────── */
   function switchPage(page) {
     state.page = page;
     document.querySelectorAll(".page").forEach(el => el.classList.add("hidden"));
     show("page-" + page, true);
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+    moveNavPill();
     if (page === "radar" && state.location) {
       window.ClimoraRadar.init(state.location.lat, state.location.lon, "radar-map", 7);
       renderNowcast();
@@ -1208,6 +1213,41 @@
       if (state.daily.length || state.extended.length) renderDays40();
     });
 
+    /* Tik op een uurblok: markeer dat uur in de 24-uurs grafiek (nog een keer
+       tikken haalt de markering weer weg). */
+    const hourStrip = $("hour-strip");
+    if (hourStrip) hourStrip.addEventListener("click", e => {
+      const cell = e.target.closest(".hour-cell");
+      if (!cell || !window.ClimoraChart) return;
+      const cv = $("hourly-chart");
+      if (!cv || !cv._lastHourPoints) return;
+      const idx = [...hourStrip.children].indexOf(cell);
+      const already = cv._tchart && cv._tchart.sel === idx;
+      hourStrip.querySelectorAll(".hour-cell.sel").forEach(c => c.classList.remove("sel"));
+      if (already) {
+        window.ClimoraChart.drawTempChart(cv, cv._lastHourPoints, { light: !themeIsDark(), sel: -1 });
+        return;
+      }
+      cell.classList.add("sel");
+      window.ClimoraChart.drawTempChart(cv, cv._lastHourPoints, { light: !themeIsDark(), sel: idx });
+    });
+
+    /* Tik op een dag in de 40-daagse lijst: markeer die dag in de meteogram. */
+    const dayRows = $("daily-rows");
+    if (dayRows) dayRows.addEventListener("click", e => {
+      const row = e.target.closest(".day-row");
+      if (!row) return;
+      const cv = $("forecast-chart");
+      if (!cv || !cv._fchart || !cv._fchart.points) return;
+      const idx = [...dayRows.children].indexOf(row);
+      cv._fchart.hover = idx >= 0 && idx < cv._fchart.points.length ? idx : -1;
+      if (window.ClimoraChart.redrawForecast) window.ClimoraChart.redrawForecast(cv);
+    });
+
+    /* Glijdende glaspil onder de actieve nav-tab. */
+    window.addEventListener("resize", moveNavPill);
+    try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => moveNavPill()); } catch { /* oudere browsers */ }
+
     $("error-banner").addEventListener("click", e => {
       if (e.target.closest("#err-retry")) {
         show("error-banner", false);
@@ -1306,7 +1346,7 @@
       try {
         window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
           if (state.daily.length) renderHours24();
-          if (state.daily.length) renderSun(state.daily[0]);
+          if (state.daily.length && state.extended.length) renderDays40();
         });
       } catch { /* oudere browsers */ }
     }

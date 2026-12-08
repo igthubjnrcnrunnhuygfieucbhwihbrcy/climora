@@ -39,16 +39,36 @@
   }
 
   /* Temperatuurverloop — moderne stijl: gladde spline, gradiëntvulling die
-     uitfadeert, zachte gloed, waarde-labels met stippen op de lijn en
-     afgeronde neerslagbalkjes. Geen gridlijnen meer. */
+     uitfadeert, zachte gloed, waarde-labels met stippen op de lijn, afgeronde
+     neerslagbalkjes. Een uur kan gemarkeerd worden (o.sel / st.sel) door het
+     aantikken van een uurblok. Zonder temperatuurdata worden neerslag en
+     aslabels alsnog getekend — het kader is nooit leeg. */
   function drawTempChart(canvas, points, opts) {
-    const o = opts || {};
     if (!canvas || !points || points.length < 2) return;
+    const st = canvas._tchart || (canvas._tchart = { sel: -1 });
+    st.points = points;
+    st.opts = opts || {};
+    if (st.opts.sel !== undefined) st.sel = st.opts.sel;
+    renderT(canvas);
+  }
+
+  function redrawTemp(canvas) {
+    if (canvas && canvas._tchart && canvas._tchart.points) renderT(canvas);
+  }
+
+  function renderT(canvas) {
+    const st = canvas._tchart;
+    const o = st.opts, points = st.points;
+    const sel = Number.isFinite(st.sel) ? st.sel : -1;
     const { ctx, width, height } = setupCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
 
     const padL = 16, padR = 16, padT = 24, padB = 26;
     const iw = width - padL - padR, ih = height - padT - padB;
+    const baseY = padT + ih;
+    const x = i => padL + (i / (points.length - 1)) * iw;
+    const label = o.light ? "#64748b" : "#8fa3bf";
+    const cLine = o.light ? "#3b82f6" : "#93c5fd";
 
     let lo = Infinity, hi = -Infinity;
     for (const p of points) {
@@ -57,19 +77,14 @@
         lo = Math.min(lo, v); hi = Math.max(hi, v);
       }
     }
-    if (!isFinite(lo)) return;
+    const hasTemps = isFinite(lo);
+    if (!hasTemps) { lo = 0; hi = 1; }
     const pad = Math.max(1, (hi - lo) * 0.18);
     lo -= pad; hi += pad;
-
-    const x = i => padL + (i / (points.length - 1)) * iw;
     const y = v => padT + (1 - (v - lo) / (hi - lo)) * ih;
-    const label = o.light ? "#64748b" : "#8fa3bf";
-    const baseY = padT + ih;
-    const cLine = o.light ? "#3b82f6" : "#93c5fd";
 
     /* Spreidingsband (indien aanwezig): zachte gradiëntplume. */
-    const hasBand = points.some(p => p.p10 != null && p.p90 != null);
-    if (hasBand) {
+    if (hasTemps && points.some(p => p.p10 != null && p.p90 != null)) {
       const up = [], dn = [];
       points.forEach((p, i) => {
         const u = p.p90 != null ? p.p90 : p.tmax;
@@ -108,188 +123,121 @@
       }
     }
 
-    const pts = [];
-    points.forEach((p, i) => {
-      const v = p.tmax;
-      if (v != null && Number.isFinite(v)) pts.push([x(i), y(v), v]);
-    });
-    if (pts.length < 2) return;
-    const dual = points.some(p => p.tmin != null && Number.isFinite(p.tmin));
-
-    /* Vulling: onder de lijn (enkele reeks) of als lint tussen max en min. */
-    ctx.beginPath();
-    splinePath(ctx, pts);
-    if (dual) {
-      const dn2 = [];
+    if (hasTemps) {
+      const pts = [];
       points.forEach((p, i) => {
-        if (p.tmin != null && Number.isFinite(p.tmin)) dn2.push([x(i), y(p.tmin)]);
+        const v = p.tmax;
+        if (v != null && Number.isFinite(v)) pts.push([x(i), y(v), v]);
       });
-      splinePath(ctx, dn2.slice().reverse(), true);
-    } else {
-      ctx.lineTo(pts[pts.length - 1][0], baseY);
-      ctx.lineTo(pts[0][0], baseY);
-    }
-    ctx.closePath();
-    const ag = ctx.createLinearGradient(0, padT, 0, baseY);
-    ag.addColorStop(0, o.light ? "rgba(59,130,246,.26)" : "rgba(96,165,250,.30)");
-    ag.addColorStop(1, "rgba(59,130,246,0)");
-    ctx.fillStyle = ag;
-    ctx.fill();
+      const dual = points.some(p => p.tmin != null && Number.isFinite(p.tmin));
 
-    /* Lijn: gradiënt + zachte gloed. */
-    ctx.save();
-    ctx.beginPath();
-    splinePath(ctx, pts);
-    const lg = ctx.createLinearGradient(0, padT, 0, baseY);
-    lg.addColorStop(0, cLine);
-    lg.addColorStop(1, o.light ? "#60a5fa" : "#60a5fa");
-    ctx.strokeStyle = lg;
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.shadowColor = o.light ? "rgba(59,130,246,.35)" : "rgba(96,165,250,.40)";
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 2;
-    ctx.stroke();
-    ctx.restore();
+      if (pts.length > 1) {
+        /* Vulling: onder de lijn (enkele reeks) of als lint tussen max en min. */
+        ctx.beginPath();
+        splinePath(ctx, pts);
+        if (dual) {
+          const dn2 = [];
+          points.forEach((p, i) => {
+            if (p.tmin != null && Number.isFinite(p.tmin)) dn2.push([x(i), y(p.tmin)]);
+          });
+          splinePath(ctx, dn2.slice().reverse(), true);
+        } else {
+          ctx.lineTo(pts[pts.length - 1][0], baseY);
+          ctx.lineTo(pts[0][0], baseY);
+        }
+        ctx.closePath();
+        const ag = ctx.createLinearGradient(0, padT, 0, baseY);
+        ag.addColorStop(0, o.light ? "rgba(59,130,246,.26)" : "rgba(96,165,250,.30)");
+        ag.addColorStop(1, "rgba(59,130,246,0)");
+        ctx.fillStyle = ag;
+        ctx.fill();
 
-    /* Minimumlijn (weekoverzicht): rustiger, zonder labels. */
-    if (dual) {
-      const dn3 = [];
-      points.forEach((p, i) => {
-        if (p.tmin != null && Number.isFinite(p.tmin)) dn3.push([x(i), y(p.tmin)]);
-      });
-      if (dn3.length > 1) {
+        /* Lijn: gradiënt + zachte gloed. */
         ctx.save();
         ctx.beginPath();
-        splinePath(ctx, dn3);
-        ctx.strokeStyle = o.light ? "rgba(67,140,232,.85)" : "rgba(96,165,250,.85)";
-        ctx.lineWidth = 2.4;
+        splinePath(ctx, pts);
+        const lg = ctx.createLinearGradient(0, padT, 0, baseY);
+        lg.addColorStop(0, cLine);
+        lg.addColorStop(1, "#60a5fa");
+        ctx.strokeStyle = lg;
+        ctx.lineWidth = 3;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
+        ctx.shadowColor = o.light ? "rgba(59,130,246,.35)" : "rgba(96,165,250,.40)";
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 2;
         ctx.stroke();
+        ctx.restore();
+
+        /* Minimumlijn (weekoverzicht): rustiger, zonder labels. */
+        if (dual) {
+          const dn3 = [];
+          points.forEach((p, i) => {
+            if (p.tmin != null && Number.isFinite(p.tmin)) dn3.push([x(i), y(p.tmin)]);
+          });
+          if (dn3.length > 1) {
+            ctx.save();
+            ctx.beginPath();
+            splinePath(ctx, dn3);
+            ctx.strokeStyle = o.light ? "rgba(67,140,232,.85)" : "rgba(96,165,250,.85)";
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        /* Waarde-labels + stippen op de lijn (inclusief "nu" op de eerste stip). */
+        ctx.font = '800 11px "Nunito", system-ui';
+        ctx.textAlign = "center";
+        const every = Math.max(1, Math.floor((pts.length - 1) / 6));
+        pts.forEach(([px, py, v], k) => {
+          if (k % every !== 0 && k !== pts.length - 1) return;
+          ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = cLine; ctx.fill();
+          ctx.strokeStyle = o.light ? "#ffffff" : "#101c30";
+          ctx.lineWidth = 1.6; ctx.stroke();
+          ctx.fillStyle = o.light ? "#33455f" : "#dbe6f5";
+          ctx.fillText(Math.round(v) + "°", px, py - 9);
+        });
+      }
+    }
+
+    /* Gemarkeerd uur (aangeklikte uurblok): stippellijn + vergrote stip. */
+    if (sel >= 0 && sel < points.length && hasTemps) {
+      const p = points[sel];
+      if (p.tmax != null && Number.isFinite(p.tmax)) {
+        const mx = x(sel), my = y(p.tmax);
+        ctx.save();
+        ctx.strokeStyle = o.light ? "rgba(59,130,246,.35)" : "rgba(147,197,253,.40)";
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(mx, padT); ctx.lineTo(mx, baseY); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(mx, my, 5.4, 0, Math.PI * 2);
+        ctx.fillStyle = cLine; ctx.fill();
+        ctx.strokeStyle = o.light ? "#ffffff" : "#101c30";
+        ctx.lineWidth = 2; ctx.stroke();
         ctx.restore();
       }
     }
 
-    /* Waarde-labels + stippen op de lijn (inclusief "nu" op de eerste stip). */
-    ctx.font = '800 11px "Nunito", system-ui';
-    ctx.textAlign = "center";
-    const every = Math.max(1, Math.floor((pts.length - 1) / 6));
-    pts.forEach(([px, py, v], k) => {
-      if (k % every !== 0 && k !== pts.length - 1) return;
-      ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = cLine; ctx.fill();
-      ctx.strokeStyle = o.light ? "#ffffff" : "#101c30";
-      ctx.lineWidth = 1.6; ctx.stroke();
-      ctx.fillStyle = o.light ? "#33455f" : "#dbe6f5";
-      ctx.fillText(Math.round(v) + "°", px, py - 9);
-    });
-
-    /* x-as labels */
+    /* x-as labels — altijd, ook zonder temperatuurdata. */
     ctx.fillStyle = label;
     ctx.font = '700 10px "Nunito", system-ui';
+    ctx.textAlign = "center";
     const stepX = Math.ceil(points.length / 8);
     for (let i = 0; i < points.length; i += stepX) {
       ctx.fillText(points[i].label || "", x(i), height - 8);
     }
   }
 
-  /* Uurlijke weergave: zelfde moderne stijl (doorverwijzing). */
+/* Uurlijke weergave: zelfde moderne stijl (doorverwijzing). */
   function drawHourlyChart(canvas, hours, opts) {
     if (!hours || hours.length < 2) return;
     const pts = hours.map(h => ({ tmax: h.temp, tmin: null, p10: null, p90: null, precip: h.precip, label: h.label }));
     drawTempChart(canvas, pts, opts);
-  }
-
-/* Zonboog — warme gradiëntboog met gloed, daglichtvulling en zonnige gloedpunt. */
-  function drawSunArc(canvas, riseMin, setMin, nowMin, opts) {
-    const o = opts || {};
-    if (!canvas) return;
-    const { ctx, width, height } = setupCanvas(canvas);
-    ctx.clearRect(0, 0, width, height);
-    if (riseMin == null || setMin == null || setMin <= riseMin) return;
-
-    const padX = 22, padT = 20, padB = 24;
-    const iw = width - padX * 2, ih = height - padT - padB;
-    const baseY = padT + ih;
-    const label = o.light ? "#72849c" : "#9aadc6";
-
-    /* horizon: zachte uitdovende lijn */
-    const hg = ctx.createLinearGradient(padX, 0, width - padX, 0);
-    hg.addColorStop(0, "rgba(120,150,190,0)");
-    hg.addColorStop(.5, o.light ? "rgba(120,150,190,.45)" : "rgba(160,185,215,.40)");
-    hg.addColorStop(1, "rgba(120,150,190,0)");
-    ctx.strokeStyle = hg;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(padX, baseY); ctx.lineTo(width - padX, baseY); ctx.stroke();
-
-    /* volledige boog: zacht spoor */
-    ctx.beginPath();
-    ctx.moveTo(padX, baseY);
-    ctx.quadraticCurveTo(width / 2, padT - ih * 0.55, width - padX, baseY);
-    ctx.strokeStyle = o.light ? "rgba(120,150,190,.25)" : "rgba(160,185,215,.22)";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.stroke();
-
-    const now = Math.min(Math.max(nowMin != null ? nowMin : riseMin, riseMin), setMin);
-    const t = (now - riseMin) / (setMin - riseMin);
-    const px = padX + t * iw;
-    const py = baseY - (1 - Math.pow(2 * t - 1, 2)) * ih;
-
-    /* daglichtvulling onder de afgelegde boog */
-    ctx.beginPath();
-    ctx.moveTo(padX, baseY);
-    ctx.quadraticCurveTo(width / 2, padT - ih * 0.55, px, py);
-    ctx.lineTo(px, baseY);
-    ctx.closePath();
-    const dg = ctx.createLinearGradient(0, padT, 0, baseY);
-    dg.addColorStop(0, o.light ? "rgba(251,191,36,.22)" : "rgba(251,191,36,.16)");
-    dg.addColorStop(1, "rgba(251,191,36,0)");
-    ctx.fillStyle = dg;
-    ctx.fill();
-
-    /* afgelegde boog: warme gradiënt met gloed */
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(padX, baseY);
-    ctx.quadraticCurveTo(width / 2, padT - ih * 0.55, px, py);
-    const wg = ctx.createLinearGradient(padX, 0, width - padX, 0);
-    wg.addColorStop(0, "#f59e0b");
-    wg.addColorStop(1, "#fcd34d");
-    ctx.strokeStyle = wg;
-    ctx.lineWidth = 3.4;
-    ctx.lineCap = "round";
-    ctx.shadowColor = "rgba(245,158,11,.45)";
-    ctx.shadowBlur = 10;
-    ctx.stroke();
-    ctx.restore();
-
-    /* zon: gloeiende punt met wit randje */
-    ctx.save();
-    ctx.shadowColor = "rgba(251,191,36,.80)";
-    ctx.shadowBlur = 16;
-    ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2);
-    const sg = ctx.createRadialGradient(px - 2, py - 2, 1, px, py, 8);
-    sg.addColorStop(0, "#fff7d6");
-    sg.addColorStop(1, "#f59e0b");
-    ctx.fillStyle = sg;
-    ctx.fill();
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2);
-    ctx.strokeStyle = o.light ? "#ffffff" : "#1a2436";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    /* tijden */
-    ctx.fillStyle = label;
-    ctx.font = '700 10px "Nunito", system-ui';
-    ctx.textAlign = "center";
-    ctx.fillText("0 uur", padX + 12, height - 6);
-    const lbl = Math.round((setMin - riseMin) / 60 * 10) / 10 + " uur";
-    ctx.fillText(lbl, width / 2, height - 6);
-    ctx.fillText("24 uur", width - padX - 12, height - 6);
   }
 
 /* Monotone kubische spline (Fritsch–Carlson): glad zonder te overshooten. */
@@ -566,5 +514,5 @@ function redrawForecast(canvas) {
   if (canvas && canvas._fchart && canvas._fchart.points) render40(canvas);
 }
 
-window.ClimoraChart = { drawTempChart, drawHourlyChart, drawSunArc, drawForecastChart, redrawForecast };
+window.ClimoraChart = { drawTempChart, drawHourlyChart, drawForecastChart, redrawForecast, redrawTemp };
 })();

@@ -1,0 +1,313 @@
+/* ============================================================
+   ClimoraWeather — Glass Sky v5
+   Levende aurora-achtergrond + geharmoniseerd glassysteem met
+   diepte, binnenlicht en interactie-feedback. Laadt als LAATSTE
+   stylesheet en mag daarmee de vorige lagen verfijnen.
+   ============================================================ */
+
+/* ── 1. Aurora: kleur achter het glas ───────────────────────── */
+.aurora {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.aurora i {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  opacity: .5;
+  will-change: transform;
+}
+.aurora .a1 {
+  width: 55vw; height: 55vw;
+  left: -12vw; top: -18vh;
+  background: radial-gradient(circle at 35% 35%, #8ec5ff, transparent 68%);
+  animation: aurora1 46s ease-in-out infinite alternate;
+}
+.aurora .a2 {
+  width: 48vw; height: 48vw;
+  right: -14vw; top: 22vh;
+  background: radial-gradient(circle at 60% 40%, #c9b8ff, transparent 68%);
+  animation: aurora2 58s ease-in-out infinite alternate;
+}
+.aurora .a3 {
+  width: 50vw; height: 50vw;
+  left: 18vw; bottom: -22vh;
+  background: radial-gradient(circle at 50% 50%, #9fe3d8, transparent 70%);
+  animation: aurora3 64s ease-in-out infinite alternate;
+}
+@keyframes aurora1 { from { transform: translate(0, 0) scale(1); } to { transform: translate(9vw, 7vh) scale(1.12); } }
+@keyframes aurora2 { from { transform: translate(0, 0) scale(1.08); } to { transform: translate(-8vw, -6vh) scale(1); } }
+@keyframes aurora3 { from { transform: translate(0, 0) scale(1); } to { transform: translate(-7vw, -9vh) scale(1.15); } }
+
+@media (prefers-color-scheme: dark) {
+  .aurora i { opacity: .30; }
+  .aurora .a1 { background: radial-gradient(circle at 35% 35%, #2b5ea8, transparent 68%); }
+  .aurora .a2 { background: radial-gradient(circle at 60% 40%, #4d3f96, transparent 68%); }
+  .aurora .a3 { background: radial-gradient(circle at 50% 50%, #1f6e64, transparent 70%); }
+}
+
+body {
+  background: linear-gradient(180deg, #eef5ff 0%, #f8faff 55%, #eef4fd 100%);
+}
+@media (prefers-color-scheme: dark) {
+  body { background: linear-gradient(180deg, #0b1526 0%, #0d1a30 55%, #0a1322 100%); }
+}
+
+/* ── 2. Glas 2.0: één taal voor alle kaarten ────────────────── */
+.card,
+.hero-card {
+  border-radius: 22px !important;
+  background: linear-gradient(160deg, rgba(255,255,255,.78), rgba(255,255,255,.56)) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255,255,255,.60) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.65),
+    0 24px 60px -28px rgba(30,50,90,.28) !important;
+  transition: transform .25s cubic-bezier(.2,.7,.3,1), box-shadow .25s ease, border-color .25s ease;
+}
+@media (prefers-color-scheme: dark) {
+  .card,
+  .hero-card {
+    background: linear-gradient(160deg, rgba(24,38,66,.62), rgba(15,26,48,.48)) !important;
+    border-color: rgba(160,190,230,.17) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.07),
+      0 24px 60px -24px rgba(0,0,0,.55) !important;
+  }
+}
+
+/* Hover: het glas komt zacht naar voren — alleen op apparaten met muis */
+@media (hover: hover) {
+  .card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255,255,255,.85) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.8),
+      0 30px 70px -26px rgba(30,50,90,.35) !important;
+  }
+  @media (prefers-color-scheme: dark) {
+    .card:hover { border-color: rgba(170,200,240,.30) !important; }
+  }
+}
+
+/* Eén kind in een 2-koloms grid krijgt de volle breedte (na zon-verwijdering) */
+.grid-2 > .card:only-child { grid-column: 1 / -1; }
+
+/* ── 3. Interactie: knoppen, chips, cellen ──────────────────── */
+.icon-btn,
+.btn-secondary,
+.hours-toggle,
+#err-retry {
+  border-radius: 999px !important;
+  background: rgba(255,255,255,.55) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid rgba(255,255,255,.65) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 8px 22px -12px rgba(30,50,90,.35);
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.icon-btn:hover,
+.btn-secondary:hover,
+.hours-toggle:hover,
+#err-retry:hover {
+  background: rgba(255,255,255,.8) !important;
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 12px 28px -12px rgba(30,50,90,.45);
+}
+.icon-btn:active,
+.btn-secondary:active,
+.hours-toggle:active,
+#err-retry:active { transform: scale(.96); }
+@media (prefers-color-scheme: dark) {
+  .icon-btn,
+  .btn-secondary,
+  .hours-toggle,
+  #err-retry {
+    background: rgba(30,46,80,.55) !important;
+    border-color: rgba(160,190,230,.22) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 8px 22px -12px rgba(0,0,0,.6);
+  }
+  .icon-btn:hover,
+  .btn-secondary:hover,
+  .hours-toggle:hover,
+  #err-retry:hover { background: rgba(40,60,100,.7) !important; }
+}
+
+/* Uurblokken: hover-detectie + geselecteerd uur */
+.hour-cell {
+  border-radius: 14px;
+  transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+@media (hover: hover) {
+  .hour-cell:hover {
+    background: rgba(255,255,255,.55);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -14px rgba(30,50,90,.4);
+  }
+  @media (prefers-color-scheme: dark) {
+    .hour-cell:hover { background: rgba(44,66,110,.45); }
+  }
+}
+.hour-cell.sel {
+  background: rgba(96,152,255,.18) !important;
+  box-shadow: inset 0 0 0 1.5px rgba(96,152,255,.45), 0 8px 20px -12px rgba(59,130,246,.5);
+}
+
+/* Dagenrijen: hover-glas + zachte indruk bij klik */
+.day-row {
+  border-radius: 14px;
+  transition: background .18s ease, transform .18s ease;
+}
+@media (hover: hover) {
+  .day-row:hover {
+    background: rgba(255,255,255,.5);
+    transform: translateX(2px);
+  }
+  @media (prefers-color-scheme: dark) {
+    .day-row:hover { background: rgba(44,66,110,.4); }
+  }
+}
+.day-row:active { transform: scale(.995); }
+
+/* Favorieten-chips als glaspillen */
+.fav-chip {
+  border-radius: 999px !important;
+  background: rgba(255,255,255,.6) !important;
+  border: 1px solid rgba(255,255,255,.7) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 6px 18px -10px rgba(30,50,90,.4);
+  transition: transform .18s ease, background .18s ease;
+}
+.fav-chip:hover { transform: translateY(-1px); background: rgba(255,255,255,.85) !important; }
+@media (prefers-color-scheme: dark) {
+  .fav-chip {
+    background: rgba(30,46,80,.6) !important;
+    border-color: rgba(160,190,230,.22) !important;
+  }
+}
+
+/* Hero-chips */
+.hero-chips > * {
+  border-radius: 999px;
+  background: rgba(255,255,255,.55);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  border: 1px solid rgba(255,255,255,.6);
+  transition: transform .18s ease, background .18s ease;
+}
+.hero-chips > *:hover { transform: translateY(-1px); background: rgba(255,255,255,.75); }
+
+/* ── 4. Navigatie: glijdende glaspil ────────────────────────── */
+.nav-tabs {
+  position: relative;
+  border-radius: 999px;
+  background: rgba(255,255,255,.5);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255,255,255,.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 14px 34px -18px rgba(30,50,90,.4);
+}
+@media (prefers-color-scheme: dark) {
+  .nav-tabs {
+    background: rgba(22,36,64,.6);
+    border-color: rgba(160,190,230,.18);
+  }
+}
+.nav-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(160deg, rgba(255,255,255,.92), rgba(238,246,255,.82));
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 18px -8px rgba(59,130,246,.55),
+    inset 0 0 0 1px rgba(96,152,255,.25);
+  transition: left .3s cubic-bezier(.3,.8,.3,1), width .3s cubic-bezier(.3,.8,.3,1), opacity .2s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+@media (prefers-color-scheme: dark) {
+  .nav-pill {
+    background: linear-gradient(160deg, rgba(64,96,160,.55), rgba(44,68,120,.5));
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.15),
+      0 6px 18px -8px rgba(59,130,246,.45),
+      inset 0 0 0 1px rgba(120,165,240,.3);
+  }
+}
+.nav-tab { position: relative; z-index: 1; }
+
+/* ── 5. Buiten de kaders: topbar, banners, radar, footer ────── */
+.topbar {
+  background: rgba(255,255,255,.55);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  border-bottom: 1px solid rgba(255,255,255,.55);
+}
+@media (prefers-color-scheme: dark) {
+  .topbar {
+    background: rgba(12,22,42,.6);
+    border-bottom-color: rgba(160,190,230,.12);
+  }
+}
+
+#cookie-notice,
+.install-banner {
+  border-radius: 20px !important;
+  background: linear-gradient(160deg, rgba(255,255,255,.85), rgba(255,255,255,.7)) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid rgba(255,255,255,.7) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 26px 60px -24px rgba(30,50,90,.4) !important;
+}
+@media (prefers-color-scheme: dark) {
+  #cookie-notice,
+  .install-banner {
+    background: linear-gradient(160deg, rgba(26,42,74,.85), rgba(18,30,56,.8)) !important;
+    border-color: rgba(160,190,230,.2) !important;
+  }
+}
+
+/* Radar-kaart: het kaartje krijgt een ingelijst glasvenster */
+.radar-mini,
+#radar-map {
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.4), 0 14px 34px -18px rgba(30,50,90,.45);
+}
+@media (prefers-color-scheme: dark) {
+  .radar-mini,
+  #radar-map { box-shadow: inset 0 0 0 1px rgba(160,190,230,.18), 0 14px 34px -18px rgba(0,0,0,.6); }
+}
+
+footer {
+  border-top: 1px solid rgba(120,150,190,.14) !important;
+  background: transparent !important;
+}
+
+/* ── 6. Details die kwaliteit voelbaar maken ────────────────── */
+:focus-visible {
+  outline: 2px solid rgba(59,130,246,.6);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb {
+  background: rgba(120,150,190,.35);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-track { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora i { animation: none !important; }
+  .nav-pill { transition: none !important; }
+  .card, .icon-btn, .btn-secondary, .hour-cell, .day-row, .fav-chip { transition: none !important; }
+}
