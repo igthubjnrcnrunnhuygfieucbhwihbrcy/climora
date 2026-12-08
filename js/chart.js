@@ -521,5 +521,10 @@
     });
   }
 
+/* Opnieuw tekenen met de laatst gebruikte data/opties (o.a. voor de klimaatnormaal-schakelaar). */
+function redrawForecast(canvas) {
+  if (canvas && canvas._fchart && canvas._fchart.points) render40(canvas);
+}
+
 window.ClimoraChart = { drawTempChart, drawHourlyChart, drawSunArc, drawForecastChart, redrawForecast };
 })();
