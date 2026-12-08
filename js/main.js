@@ -61,8 +61,9 @@
     return v[lo] + (v[hi] - v[lo]) * (idx - lo);
   }
   function wmean(pairs) {
-    const tw = pairs.reduce((s, p) => s + p[1], 0);
-    return tw ? pairs.reduce((s, p) => s + p[0] * p[1], 0) / tw : null;
+    const valid = pairs.filter(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1]) && p[1] > 0);
+    const tw = valid.reduce((s, p) => s + p[1], 0);
+    return tw ? valid.reduce((s, p) => s + p[0] * p[1], 0) / tw : null;
   }
   function beaufort(ms) {
     if (ms == null) return null;
@@ -110,7 +111,7 @@
   function loadFavs() {
     try {
       const arr = JSON.parse(localStorage.getItem("climora_favorites"));
-      return Array.isArray(arr) ? arr.filter(f => f && f.lat != null && f.name) : [];
+      return Array.isArray(arr) ? arr.filter(f => f && Number.isFinite(f.lat) && Number.isFinite(f.lon) && f.name) : [];
     } catch { return []; }
   }
 
@@ -130,11 +131,12 @@
       ? state.location.lat.toFixed(2) + "," + state.location.lon.toFixed(2) : null;
     const favs = loadFavs().filter(f => f.key !== curKey);
     if (!favs.length) { show("fav-strip", false); return; }
-    strip.innerHTML = favs.map(f =>
-      `<span class="fav-chip" data-lat="${escapeHtml(f.lat)}" data-lon="${escapeHtml(f.lon)}" data-name="${escapeHtml(f.name)}" data-cc="${escapeHtml(f.countryCode || "")}">` +
-      escapeHtml(f.name) +
-      `<span class="fav-x" data-favkey="${escapeHtml(f.key)}" role="button">\u00d7</span></span>`
+    strip.innerHTML = `<span class="fav-label">${escapeHtml(I18N().t("favorites"))}</span>` + favs.map(f =>
+      `<div class="fav-chip" data-lat="${escapeHtml(f.lat)}" data-lon="${escapeHtml(f.lon)}" data-name="${escapeHtml(f.name)}" data-cc="${escapeHtml(f.countryCode || "")}">` +
+      `<button type="button" class="fav-select">${escapeHtml(f.name)}</button>` +
+      `<button type="button" class="fav-x" data-favkey="${escapeHtml(f.key)}" aria-label="${escapeHtml(I18N().t("remove_favorite", { loc: f.name }))}">\u00d7</button></div>`
     ).join("");
+    strip.setAttribute("aria-label", I18N().t("favorites"));
     show("fav-strip", true);
   }
 
@@ -147,7 +149,7 @@
   async function resolveLocation() {
     try {
       const saved = JSON.parse(localStorage.getItem("climora_selected_location"));
-      if (saved && saved.name && saved.lat != null) return saved;
+      if (saved && saved.name && Number.isFinite(saved.lat) && Number.isFinite(saved.lon)) return saved;
     } catch { /* corrupte opslag */ }
     try {
       const gps = await API().gpsLocate();
@@ -302,7 +304,7 @@
         const r = modelsRes.value[idx];
         const v = r && r.status === "fulfilled" ? r.value : null;
         if (v && v.daily && v.daily.time && v.daily.time.length) {
-          models.push({ modelId: m.id, name: m.name, daily: v.daily });
+          models.push({ modelId: m.id, name: m.name, daily: v.daily, utcOffsetSeconds: v.utcOffsetSeconds });
           sourcesOk.add(m.name);
         } else {
           sourcesFail.add(m.name);
@@ -325,6 +327,7 @@
 
     const weights = Captain().computeWeights(locKey).weights;
     state.rawModels = models;
+    state.utcOffsetSeconds = (models.find(m => m.utcOffsetSeconds != null) || {}).utcOffsetSeconds || 0;
     buildDaily(models, weights);
     state.min15 = min15Res.status === "fulfilled" ? min15Res.value : [];
     state.hourly = hourlyRes.status === "fulfilled" ? hourlyRes.value : [];
@@ -437,6 +440,10 @@
     renderDays40();
     renderAir();
     renderStaticTexts();
+    if (state.page === "radar") {
+      window.ClimoraRadar.init(loc.lat, loc.lon, "radar-map", 7);
+      renderNowcast();
+    }
   }
 
   /* ── Meldingen bij weerwaarschuwingen (bel in de topbar) ── */
@@ -507,7 +514,7 @@
     if (!d0) return;
 
     /* Huidige temp: voorkeur 15-min-nowcast, anders uurdata */
-    const current = state.min15[0] || state.hourly[0] || null;
+    const current = state.min15[0] && state.min15[0].temp != null ? state.min15[0] : state.hourly[0] || null;
 
     /* Hero-oordeel */
     const score = outdoorScore(d0);
@@ -516,9 +523,10 @@
     verdict.textContent = I18N().t(verdictKey, { loc: loc.name });
     verdict.className = "hero-verdict" + (score < 7 ? (score >= 4 ? " moderate" : " bad") : "");
 
-    const heroCode = current ? current.code : d0.code;
+    const heroCode = current && current.code != null ? current.code : d0.code;
     const dayNow = isDayNow(d0);
-    $("hero-temp").textContent = current && current.temp != null ? `${u.temp(current.temp)}${u.tempUnit}` : `${u.temp(d0.tmax)}${u.tempUnit}`;
+    const hasCurrent = current && current.temp != null;
+    $("hero-temp").textContent = hasCurrent ? `${u.temp(current.temp)}${u.tempUnit}` : d0.tmax != null ? `${u.temp(d0.tmax)}${u.tempUnit}` : "—";
     const feelsNow = current && current.feelsLike != null ? current.feelsLike : null;
     $("hero-feels").textContent = feelsNow != null ? I18N().t("feels_temp", { v: `${u.temp(feelsNow)}${u.tempUnit}` }) : "";
     $("hero-desc").textContent = I18N().weatherLabel(heroCode);
@@ -604,8 +612,8 @@
 
   function isDayNow(d0) {
     const parse = iso => iso ? parseInt(iso.slice(11, 13), 10) * 60 + parseInt(iso.slice(14, 16), 10) : null;
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const now = new Date(Date.now() + (state.utcOffsetSeconds || 0) * 1000);
+    const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
     const rise = parse(d0.sunrise), set = parse(d0.sunset);
     if (rise == null || set == null) return nowMin >= 7 * 60 && nowMin < 20 * 60;
     return nowMin >= rise && nowMin < set;
@@ -634,7 +642,7 @@
 
   function computeDryUntil() {
     const slots = state.min15.length ? state.min15 : state.hourly;
-    if (!slots.length) return null;
+    if (!slots.length || slots.some(s => s.precip == null)) return null;
     for (const s of slots) {
       if ((s.precip || 0) > 0.1) return I18N().t("rain_from", { time: s.timeLabel });
     }
@@ -649,12 +657,12 @@
 
     /* 1. Neerslagkans */
     const prob = current && current.precipProb != null ? current.precipProb : d0.precipProb;
-    const mm = d0.precip != null ? u.precip(d0.precip) : "0.0";
+    const mm = d0.precip != null ? u.precip(d0.precip) : null;
     cards.push({
       icon: "cloud-rain", label: I18N().t("ov_precip"),
-      value: `${prob != null ? Math.round(prob) : 0}%`,
-      cls: prob > 60 ? "bad" : prob > 30 ? "warn" : "good",
-      subs: [computeDryUntil() || "", I18N().t("ov_precip_mm", { mm })],
+      value: prob != null ? `${Math.round(prob)}%` : "—",
+      cls: prob == null ? "" : prob > 60 ? "bad" : prob > 30 ? "warn" : "good",
+      subs: [computeDryUntil() || "", mm != null ? I18N().t("ov_precip_mm", { mm }) : ""].filter(Boolean),
     });
 
     /* 2. Wind & Windkracht */
@@ -669,13 +677,13 @@
       cls: bft >= 8 ? "bad" : bft >= 6 ? "warn" : "",
       subs: [
         bft != null ? I18N().t(`bft_${bft}`) : "",
-        `${u.wind(windMs || 0)} ${u.windUnit}${dirIdx != null ? " " + compass[dirIdx] : ""}`,
+        windMs != null ? `${u.wind(windMs)} ${u.windUnit}${dirIdx != null ? " " + compass[dirIdx] : ""}` : "",
         gust != null ? I18N().t("gusts", { v: `${u.wind(gust)} ${u.windUnit}` }) : "",
       ].filter(Boolean),
     });
 
     /* 3. UV-index */
-    const uv = uvInfo(aq && aq.uv_index);
+    const uv = aq && aq.uv_index != null ? uvInfo(aq.uv_index) : null;
     cards.push({
       icon: "sun", label: I18N().t("ov_uv"),
       value: uv ? I18N().t("uv_index_label", { v: Math.round(aq.uv_index) }) : "—",
@@ -685,7 +693,8 @@
 
     /* 4. Luchtkwaliteit */
     const aqi = aq && aq.european_aqi != null ? aqiInfo(aq.european_aqi) : null;
-    const pollen = aq ? Math.max(aq.alder_pollen || 0, aq.birch_pollen || 0, aq.grass_pollen || 0) : null;
+    const pollenValues = aq ? [aq.alder_pollen, aq.birch_pollen, aq.grass_pollen].filter(v => v != null) : [];
+    const pollen = pollenValues.length ? Math.max(...pollenValues) : null;
     cards.push({
       icon: "leaf", label: I18N().t("ov_air"),
       value: aq && aq.european_aqi != null ? I18N().t("aqi_label", { v: Math.round(aq.european_aqi) }) : "—",
@@ -704,11 +713,10 @@
   function renderHours24() {
     const u = state.units;
     const loc = state.location;
-    /* Ingeklapt: fijne 30-minutenstappen voor de eerste dag (nowcast-kwaliteit).
-       Uitgeklapt: uurstappen tot 48 uur (uurdata is al in het geheugen). */
-    const slots = state.hoursExpanded
-      ? (state.hourly.length >= 24 ? state.hourly : state.min15.filter((_, i) => i % 4 === 0)).slice(0, 48)
-      : (state.min15.length >= 12 ? state.min15.filter((_, i) => i % 2 === 0) : state.hourly).slice(0, 26);
+    /* De kop noemt 24 uur: gebruik ook werkelijk 24 uurstappen. De korte
+       15-minutenreeks is alleen een terugval als uurdata ontbreekt. */
+    const source = state.hourly.length >= 2 ? state.hourly : state.min15.filter((_, i) => i % 4 === 0);
+    const slots = source.slice(0, state.hoursExpanded ? 48 : 24);
     /* Vangnet: als de 15-minuten-slots geen temperatuur bevatten, vul ze aan
        vanuit de uurdata (zelfde datum + zelfde uur). De grafiek staat dan
        nooit leeg terwijl de balkjes wél data tonen. */
@@ -722,28 +730,38 @@
       }
     }
 
-    if (slots.length < 2) return;
-
-    $("h-hours").textContent = I18N().t(state.hoursExpanded ? "hours_title_long" : "hours_title", { loc: loc.name });
+    if (slots.length < 2) {
+      $("hour-strip").innerHTML = "";
+      $("hours-sub").textContent = I18N().t("hourly_unavailable");
+      $("chart-caption").textContent = "";
+      $("chart-local").textContent = "";
+      show("hourly-chart", false);
+      show("hours-more", false);
+      return;
+    }
+    show("hourly-chart", true);
+    $("h-hours").textContent = slots.length < (state.hoursExpanded ? 48 : 24)
+      ? I18N().t("hours_short_title", { n: slots.length })
+      : I18N().t(state.hoursExpanded ? "hours_title_long" : "hours_title", { loc: loc.name });
     $("hours-sub").textContent = I18N().t("hours_sub");
     const more = $("hours-more");
     if (more) {
-      const has48 = state.hourly.length >= 24 || state.min15.length >= 48;
+      const has48 = source.length > 24;
       show("hours-more", has48);
       more.textContent = I18N().t(state.hoursExpanded ? "hours_less" : "hours_more");
     }
 
     /* Uurblokken: Nu + temp + neerslagkans */
     $("hour-strip").innerHTML = slots.map((s, i) => `
-      <div class="hour-cell${i === 0 ? " now" : ""}">
-        <div class="h-time">${i === 0 ? escapeHtml(I18N().t("now_label")) : escapeHtml(s.timeLabel)}</div>
-        <div class="h-icon">${window.ClimoraIcons.svg(s.code != null ? s.code : 3, true)}</div>
-        <div class="h-temp">${s.temp != null ? u.temp(s.temp) + u.tempUnit : "—"}</div>
-        <div class="h-precip">${s.precipProb != null ? Math.round(s.precipProb) + "%" : ""}</div>
-      </div>`).join("");
+      <button type="button" class="hour-cell${i === 0 ? " now" : ""}" aria-pressed="false">
+        <span class="h-time">${i === 0 ? escapeHtml(I18N().t("now_label")) : escapeHtml(s.timeLabel)}</span>
+        <span class="h-icon">${window.ClimoraIcons.svg(s.code != null ? s.code : 3, s.isDay != null ? s.isDay : s.minutes >= 420 && s.minutes < 1200)}</span>
+        <span class="h-temp">${s.temp != null ? u.temp(s.temp) + u.tempUnit : "—"}</span>
+        <span class="h-precip">${s.precipProb != null ? Math.round(s.precipProb) + "%" : "—"}</span>
+      </button>`).join("");
 
     /* Grafiek: blauwe lijn + neerslagstaven, piek-onderschrift */
-    const points = slots.map(s => ({ tmax: s.temp, tmin: null, p10: null, p90: null, precip: s.precip, label: s.timeLabel }));
+    const points = slots.map(s => ({ tmax: s.temp == null ? null : u.temp(s.temp), tmin: null, p10: null, p90: null, precip: s.precip, label: s.timeLabel }));
     const hourlyCv = $("hourly-chart");
     hourlyCv._lastHourPoints = points;
     /* Geselecteerd uur behouden na her-render (taalwissel, fase 2, thema). */
@@ -751,14 +769,14 @@
     window.ClimoraChart.drawTempChart(hourlyCv, points, { light: !themeIsDark(), sel: prevSel >= 0 ? prevSel : -1 });
     if (prevSel != null && prevSel >= 0 && prevSel < slots.length) {
       const cells = $("hour-strip").querySelectorAll(".hour-cell");
-      if (cells[prevSel]) cells[prevSel].classList.add("sel");
+      if (cells[prevSel]) { cells[prevSel].classList.add("sel"); cells[prevSel].setAttribute("aria-pressed", "true"); }
     }
 
     let peakI = 0;
     points.forEach((p, i) => { if (p.tmax != null && (points[peakI].tmax == null || p.tmax > points[peakI].tmax)) peakI = i; });
     const peak = points[peakI];
     $("chart-caption").textContent = peak.tmax != null
-      ? I18N().t("chart_caption", { loc: loc.name, peak: u.temp(peak.tmax), time: peak.label })
+      ? I18N().t("chart_caption", { loc: loc.name, peak: peak.tmax, time: peak.label })
       : "";
     $("chart-local").textContent = I18N().t("chart_local", { loc: loc.name });
   }
@@ -770,12 +788,12 @@
     if (!week.length) return;
     $("h-week").textContent = I18N().t("week_title");
     $("week-strip").innerHTML = week.map((d, i) => `
-      <div class="week-cell${i === 0 ? " today" : ""}" data-idx="${i}">
-        <div class="w-day">${escapeHtml(dayName(d.date, i))}</div>
-        <div class="w-icon">${window.ClimoraIcons.svg(d.code, true)}</div>
-        <div class="w-precip">${d.precipProb != null && d.precipProb > 0 ? Math.round(d.precipProb) + "%" : ""}</div>
-        <div class="w-temp"><strong>${d.tmax != null ? u.temp(d.tmax) : "—"}°</strong><span>${d.tmin != null ? u.temp(d.tmin) : "—"}°</span></div>
-      </div>`).join("");
+      <button type="button" class="week-cell${i === 0 ? " today" : ""}" data-idx="${i}" data-date="${escapeHtml(d.date)}" aria-label="${escapeHtml(dayName(d.date, i) + ": " + I18N().weatherLabel(d.code) + ", " + (d.tmax != null ? u.temp(d.tmax) + u.tempUnit : "—"))}">
+        <span class="w-day">${escapeHtml(dayName(d.date, i))}</span>
+        <span class="w-icon">${window.ClimoraIcons.svg(d.code, true)}</span>
+        <span class="w-precip">${d.precipProb != null ? Math.round(d.precipProb) + "%" : "—"}</span>
+        <span class="w-temp"><strong>${d.tmax != null ? u.temp(d.tmax) : "—"}°</strong><span>${d.tmin != null ? u.temp(d.tmin) : "—"}°</span></span>
+      </button>`).join("");
   }
 
   /* ── Nowcast-strip op de radarpagina ───────── */
@@ -783,7 +801,7 @@
      wanneer begint het — altijd afgeleid uit de 15-minutenreeks. */
   function rainSentence(slots) {
     const wet = s => s && (s.precip || 0) > 0.05;
-    if (!slots || !slots.length) return I18N().t("nowcast_sub");
+    if (!slots || !slots.length || slots.some(s => s.precip == null)) return I18N().t("nowcast_sub");
     const rainingNow = wet(slots[0]);
     if (rainingNow) {
       for (let i = 1; i < slots.length; i++) {
@@ -803,8 +821,12 @@
   function renderNowcast() {
     const u = state.units;
     const slots = (state.min15.length ? state.min15 : []).slice(0, 32);
-    if (!slots.length) return;
     $("nowcast-title").textContent = I18N().t("nowcast_title");
+    if (!slots.length) {
+      $("nowcast-strip").innerHTML = "";
+      $("nowcast-sub").textContent = I18N().t("nowcast_sub");
+      return;
+    }
     $("nowcast-sub").textContent = rainSentence(state.min15.slice(0, 12));
     $("nowcast-strip").innerHTML = slots.map((s, i) => {
       const mm = s.precip || 0;
@@ -813,7 +835,7 @@
       return `<div class="nc-cell${i === 0 ? " now" : ""}${mm > 0 ? "" : " dry"}">
         <div class="h-time">${i === 0 ? escapeHtml(I18N().t("now_label")) : escapeHtml(s.timeLabel)}</div>
         <div class="nc-bar ${lvl}"></div>
-        <div class="nc-mm">${mm > 0 ? u.precip(mm) + " mm" : "—"}</div>
+        <div class="nc-mm">${mm > 0 ? u.precip(mm) + " " + u.precipUnit : "—"}</div>
         <div class="nc-kind">${mm > 0 ? escapeHtml(drizzle ? I18N().t("drizzle_label") : I18N().t("rain_light")) : ""}</div>
       </div>`;
     }).join("");
@@ -833,7 +855,7 @@
     const rowHtml = (d, i) => {
       const lo = d.tmin != null ? ((d.tmin - gMin) / span) * 100 : 0;
       const hi = d.tmax != null ? ((d.tmax - gMin) / span) * 100 : 0;
-      return `<div class="day-row" data-date="${d.date}">
+      return `<div class="day-row" data-date="${d.date}" role="button" tabindex="0" aria-label="${escapeHtml(dayName(d.date, i) + ": " + I18N().weatherLabel(d.code))}">
         <div class="d-name">${escapeHtml(dayName(d.date, i))}</div>
         <div class="d-icon">${window.ClimoraIcons.svg(d.code, true)}</div>
         <div>
@@ -1110,54 +1132,85 @@
       renderHours24();
     });
     $("week-strip").addEventListener("click", e => {
-      if (e.target.closest(".week-cell")) switchPage("days40");
+      const cell = e.target.closest(".week-cell");
+      if (!cell) return;
+      switchPage("days40");
+      const row = [...$("daily-rows").children].find(r => r.dataset.date === cell.dataset.date);
+      if (row) { row.focus({ preventScroll: true }); row.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); row.click(); }
     });
 
     let searchTimer = null;
+    let searchVersion = 0;
+    function closeSearch() {
+      clearTimeout(searchTimer);
+      searchVersion++;
+      show("search-results", false);
+      show("search-panel", false);
+      $("search-btn").setAttribute("aria-expanded", "false");
+    }
     $("search-btn").addEventListener("click", () => {
-      const panel = $("search-panel");
-      const wasHidden = panel.classList.contains("hidden");
-      show("search-panel", wasHidden);
-      if (wasHidden) $("search-input").focus();
+      const wasHidden = $("search-panel").classList.contains("hidden");
+      if (!wasHidden) { closeSearch(); return; }
+      show("search-panel", true);
+      $("search-btn").setAttribute("aria-expanded", "true");
+      $("search-input").focus();
     });
 
     $("search-input").addEventListener("input", e => {
       clearTimeout(searchTimer);
+      const version = ++searchVersion;
       const q = e.target.value.trim();
-      if (q.length < 2) { show("search-results", false); return; }
+      show("search-results", false);
+      if (q.length < 2) return;
       searchTimer = setTimeout(async () => {
         try {
           const results = await API().geocodeSearch(q);
+          if (version !== searchVersion) return;
           const box = $("search-results");
-          if (!results.length) { box.innerHTML = `<div class="search-result muted">${escapeHtml(I18N().t("search_no_results"))}</div>`; show("search-results", true); return; }
+          if (!results.length) { box.innerHTML = `<p class="search-result muted">${escapeHtml(I18N().t("search_no_results"))}</p>`; show("search-results", true); return; }
           box.innerHTML = results.map(r =>
-            `<div class="search-result" data-lat="${escapeHtml(r.lat)}" data-lon="${escapeHtml(r.lon)}" data-name="${escapeHtml(r.name)}" data-country="${escapeHtml(r.country || "")}" data-cc="${escapeHtml(r.countryCode || "")}"><span><strong>${escapeHtml(r.name)}</strong></span><span class="muted small">${escapeHtml([r.admin1, r.country].filter(Boolean).join(", "))}</span></div>`
+            `<button type="button" class="search-result" data-lat="${escapeHtml(r.lat)}" data-lon="${escapeHtml(r.lon)}" data-name="${escapeHtml(r.name)}" data-country="${escapeHtml(r.country || "")}" data-cc="${escapeHtml(r.countryCode || "")}"><span><strong>${escapeHtml(r.name)}</strong></span><span class="muted small">${escapeHtml([r.admin1, r.country].filter(Boolean).join(", "))}</span></button>`
           ).join("");
           show("search-results", true);
         } catch {
-          $("search-results").innerHTML = `<div class="search-result muted">${escapeHtml(I18N().t("search_no_results"))}</div>`;
+          if (version !== searchVersion) return;
+          $("search-results").innerHTML = `<p class="search-result muted">${escapeHtml(I18N().t("search_unavailable"))}</p>`;
           show("search-results", true);
         }
       }, 300);
     });
 
     $("search-results").addEventListener("click", e => {
-      const item = e.target.closest(".search-result");
-      if (!item || !item.dataset.lat) return;
+      const item = e.target.closest("button.search-result");
+      if (!item || item.dataset.lat == null) return;
       const lat = parseFloat(item.dataset.lat);
       const lon = parseFloat(item.dataset.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-      show("search-results", false);
-      show("search-panel", false);
+      closeSearch();
       $("search-input").value = "";
       saveLocation({ lat, lon, name: item.dataset.name, country: item.dataset.country, countryCode: item.dataset.cc });
-      loadWeather();
+      loadWeather().catch(() => showError(I18N().t("error_title"), I18N().t("error_body")));
+      $("search-btn").focus();
     });
 
-    document.addEventListener("click", e => {
-      if (!e.target.closest(".search-panel") && !e.target.closest("#search-btn")) {
-        show("search-results", false);
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && !$("search-panel").classList.contains("hidden")) {
+        closeSearch(); $("search-btn").focus(); return;
       }
+      const results = [...$("search-results").querySelectorAll("button.search-result")];
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && (e.target === $("search-input") || results.includes(e.target)) && !$("search-results").classList.contains("hidden") && results.length) {
+        e.preventDefault();
+        const index = results.indexOf(e.target);
+        const next = e.key === "ArrowDown" ? (index + 1) % results.length : index <= 0 ? results.length - 1 : index - 1;
+        results[next].focus();
+      }
+      const customButton = e.target.closest(".day-row, #forecast-legend-clim, #radar-mini");
+      if (customButton && e.target === customButton && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault(); customButton.click();
+      }
+    });
+    document.addEventListener("click", e => {
+      if (!e.target.closest(".search-panel") && !e.target.closest("#search-btn")) closeSearch();
     });
 
     $("fav-strip").addEventListener("click", e => {
@@ -1233,12 +1286,13 @@
       if (!cv || !cv._lastHourPoints) return;
       const idx = [...hourStrip.children].indexOf(cell);
       const already = cv._tchart && cv._tchart.sel === idx;
-      hourStrip.querySelectorAll(".hour-cell.sel").forEach(c => c.classList.remove("sel"));
+      hourStrip.querySelectorAll(".hour-cell.sel").forEach(c => { c.classList.remove("sel"); c.setAttribute("aria-pressed", "false"); });
       if (already) {
         window.ClimoraChart.drawTempChart(cv, cv._lastHourPoints, { light: !themeIsDark(), sel: -1 });
         return;
       }
       cell.classList.add("sel");
+      cell.setAttribute("aria-pressed", "true");
       window.ClimoraChart.drawTempChart(cv, cv._lastHourPoints, { light: !themeIsDark(), sel: idx });
     });
 

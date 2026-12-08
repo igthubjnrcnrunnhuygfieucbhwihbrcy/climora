@@ -49,6 +49,7 @@ PY
 
 echo "── 3/3 AI-logica (Captain + CAELIA) ─────────────────"
 if command -v node >/dev/null 2>&1; then
+  if ! node tests/test-ui-tech.js; then FAIL=1; fi
   if node -e '
     global.window = global;
     global.localStorage = { _s:{}, getItem(k){return this._s[k]??null}, setItem(k,v){this._s[k]=String(v)} };

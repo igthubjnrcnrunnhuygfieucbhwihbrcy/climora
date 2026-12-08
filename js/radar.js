@@ -87,6 +87,7 @@
   }
 
   function setupSlider(elementId) {
+    if (elementId === "radar-mini") return;
     const slider = document.getElementById("radar-slider");
     const inst = instances.get(elementId);
     if (slider && inst && inst.frames.length) {
@@ -99,7 +100,7 @@
     const inst = instances.get(elementId);
     if (!inst) return;
     inst.playing = on;
-    const btn = document.getElementById("radar-play");
+    const btn = elementId !== "radar-mini" ? document.getElementById("radar-play") : null;
     if (btn) btn.textContent = on ? "⏸" : "▶";
     if (inst.timer) { clearInterval(inst.timer); inst.timer = null; }
     if (on) {
@@ -108,7 +109,7 @@
         if (document.hidden) return; /* batterij sparen bij verborgen tab */
         if (!inst.frames.length) return;
         inst.idx = (inst.idx + 1) % inst.frames.length;
-        const slider = document.getElementById("radar-slider");
+        const slider = elementId !== "radar-mini" ? document.getElementById("radar-slider") : null;
         if (slider) slider.value = String(inst.idx);
         showFrame(inst, elementId);
       }, 1600);
@@ -130,7 +131,7 @@
       maxZoom: 15,
       attribution: '<a href="https://www.rainviewer.com/">RainViewer</a>',
     }).addTo(inst.map);
-    const el = document.getElementById("radar-time");
+    const el = elementId !== "radar-mini" ? document.getElementById("radar-time") : null;
     if (el) {
       const t = new Date(f.time * 1000);
       el.textContent = (f.time > Date.now() / 1000 ? "Verwacht: " : "Radar: ") +
