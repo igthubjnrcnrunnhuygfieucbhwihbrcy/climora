@@ -71,11 +71,16 @@
       };
     }
     if (slider) {
+      /* De schuif werkt op FRAME-INDEXEN (min/max staan daar ook op via
+         setupSlider) — niet op procenten. Eerder werd de indexwaarde nog
+         door 100 gedeeld, waardoor elke schuifpositie op frame 0 of 1
+         uitkwam en de radar bij alle tijden hetzelfde beeld toonde. */
       slider.oninput = () => {
         const inst = instances.get(elementId);
         if (!inst || !inst.frames.length) return;
         play(elementId, false);
-        inst.idx = Math.round((Number(slider.value) / 100) * (inst.frames.length - 1));
+        const n = inst.frames.length - 1;
+        inst.idx = Math.max(0, Math.min(n, Math.round(Number(slider.value))));
         showFrame(inst, elementId);
       };
     }
