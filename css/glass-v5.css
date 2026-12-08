@@ -157,6 +157,26 @@ body {
   box-shadow: inset 0 0 0 1.5px rgba(96,152,255,.45), 0 8px 20px -12px rgba(59,130,246,.5);
 }
 
+/* Weekstrip: zelfde glas-hover als de uurblokken */
+.week-cell {
+  border-radius: 16px;
+  transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+@media (hover: hover) {
+  .week-cell:hover {
+    background: rgba(255,255,255,.55);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -14px rgba(30,50,90,.4);
+  }
+  @media (prefers-color-scheme: dark) {
+    .week-cell:hover { background: rgba(44,66,110,.45); }
+  }
+}
+.week-cell.today {
+  background: rgba(96,152,255,.14);
+  box-shadow: inset 0 0 0 1px rgba(96,152,255,.3);
+}
+
 /* Dagenrijen: hover-glas + zachte indruk bij klik */
 .day-row {
   border-radius: 14px;
@@ -223,6 +243,7 @@ body {
   top: 0;
   left: 0;
   height: 100%;
+  opacity: 1;
   border-radius: 999px;
   background: linear-gradient(160deg, rgba(255,255,255,.92), rgba(238,246,255,.82));
   box-shadow:
@@ -309,5 +330,5 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   .aurora i { animation: none !important; }
   .nav-pill { transition: none !important; }
-  .card, .icon-btn, .btn-secondary, .hour-cell, .day-row, .fav-chip { transition: none !important; }
+  .card, .icon-btn, .btn-secondary, .hour-cell, .day-row, .fav-chip, .week-cell { transition: none !important; }
 }

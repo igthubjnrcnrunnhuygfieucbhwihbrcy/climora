@@ -237,7 +237,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .brand-loc { max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .topbar-right { gap: 7px; }
   .topbar-right select { padding: 6px; min-width: 48px; }
-  .live-clock { display: none; }
   main { padding: 14px 12px 20px; }
   .grid-4 { gap: 9px; }
   .ov-card { min-height: 128px; padding: 14px 13px; }

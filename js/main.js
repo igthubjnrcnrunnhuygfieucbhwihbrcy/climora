@@ -746,7 +746,13 @@
     const points = slots.map(s => ({ tmax: s.temp, tmin: null, p10: null, p90: null, precip: s.precip, label: s.timeLabel }));
     const hourlyCv = $("hourly-chart");
     hourlyCv._lastHourPoints = points;
-    window.ClimoraChart.drawTempChart(hourlyCv, points, { light: !themeIsDark(), sel: -1 });
+    /* Geselecteerd uur behouden na her-render (taalwissel, fase 2, thema). */
+    const prevSel = hourlyCv._tchart && hourlyCv._tchart.sel;
+    window.ClimoraChart.drawTempChart(hourlyCv, points, { light: !themeIsDark(), sel: prevSel >= 0 ? prevSel : -1 });
+    if (prevSel != null && prevSel >= 0 && prevSel < slots.length) {
+      const cells = $("hour-strip").querySelectorAll(".hour-cell");
+      if (cells[prevSel]) cells[prevSel].classList.add("sel");
+    }
 
     let peakI = 0;
     points.forEach((p, i) => { if (p.tmax != null && (points[peakI].tmax == null || p.tmax > points[peakI].tmax)) peakI = i; });
@@ -844,9 +850,9 @@
 
     /* Grafiek: maxima/minima over 40 dagen; P10–P90 alleen waar het modelspreiding is (dag 1–16). */
     const chartCopy = {
-      nl: { title: "Temperatuurtrend", sub: "Dagelijkse maxima en minima voor de komende 40 dagen", max: "Maximum", min: "Minimum", spread: "Modelspreiding dag 1–16", foot: "De band toont de modelspreiding voor dag 1–16. Vanaf dag 17 zie je de langetermijnindicatie op basis van weersregimes.", clim: "Klimaatnormaal", split: "Dag 17 · lange termijn" },
-      en: { title: "Temperature trend", sub: "Daily highs and lows for the next 40 days", max: "High", min: "Low", spread: "Model spread days 1–16", foot: "The band shows model spread for days 1–16. From day 17 onward, the chart shows the long-range outlook based on weather regimes.", clim: "Climate normal", split: "Day 17 · long range" },
-      de: { title: "Temperaturtrend", sub: "Tägliche Höchst- und Tiefstwerte für die nächsten 40 Tage", max: "Maximum", min: "Minimum", spread: "Modellstreuung Tag 1–16", foot: "Das Band zeigt die Modellstreuung für Tag 1–16. Ab Tag 17 folgt die Langfristindikation anhand der Wetterregime.", clim: "Klimamittel", split: "Tag 17 · langfristig" }
+      nl: { title: "Temperatuurtrend", sub: "Dagelijkse maxima en minima voor de komende 40 dagen", max: "Maximum", min: "Minimum", spread: "Onzekerheid dag 1–16", foot: "De band toont de modelspreiding voor dag 1–16. Vanaf dag 17 zie je de langetermijnindicatie op basis van weersregimes.", clim: "Normaal deze tijd van jaar", split: "Dag 17 · lange termijn" },
+      en: { title: "Temperature trend", sub: "Daily highs and lows for the next 40 days", max: "High", min: "Low", spread: "Uncertainty days 1–16", foot: "The band shows model spread for days 1–16. From day 17 onward, the chart shows the long-range outlook based on weather regimes.", clim: "Normal for this time of year", split: "Day 17 · long range" },
+      de: { title: "Temperaturtrend", sub: "Tägliche Höchst- und Tiefstwerte für die nächsten 40 Tage", max: "Maximum", min: "Minimum", spread: "Unsicherheit Tag 1–16", foot: "Das Band zeigt die Modellstreuung für Tag 1–16. Ab Tag 17 folgt die Langfristindikation anhand der Wetterregime.", clim: "Üblich diese Jahreszeit", split: "Tag 17 · langfristig" }
     };
     const chartText = chartCopy[I18N().lang] || chartCopy.nl;
     $("forecast-chart-title").textContent = chartText.title;
@@ -1040,7 +1046,7 @@
     $("link-terms").textContent = t("terms_link");
     $("footer-days").textContent = t("footer_days", {
       first: "Open-Meteo · MET Norway",
-      second: "CAELIA v9",
+      second: "CAELIA v11",
       loc: loc.name,
     }); /* één doorlopende 40-daagse lijst — geen scheiding dag 7 of 16/17 meer */
     $("footer-sources").textContent = t("footer_bronnen");
@@ -1054,6 +1060,10 @@
     $("footer-disclaimer").textContent = t("footer_ai_disclaimer");
     $("lang-select").value = I18N().lang;
     document.documentElement.lang = I18N().lang;
+    /* De glijdende nav-pil opnieuw meten: tabbreedtes veranderen na een
+       taalwissel of font-load, en bij de eerste render bestaat de pil nog
+       niet. rAF zorgt dat de layout klaar is voor het meten. */
+    requestAnimationFrame(moveNavPill);
   }
 
   function moveNavPill() {
@@ -1268,12 +1278,7 @@
     $("install-close").addEventListener("click", () => show("install-banner", false));
   }
 
-  /* ── Live klok ─────────────────────────────────────── */
-  function tickClock() {
-    $("live-clock").textContent = I18N().t("live_label", {
-      time: new Date().toLocaleTimeString(I18N().locale(), { hour: "2-digit", minute: "2-digit" }),
-    });
-  }
+
 
   /* ── Cookie-keuze (AVG): bewaar antwoord, ook "nee" ── */
   function setCookieChoice(v) {
@@ -1301,8 +1306,6 @@
   async function boot() {
     setLoadingStep("load_weather");
     wireEvents();
-    tickClock();
-    setInterval(tickClock, 30000);
     /* PWA: service worker (network-first, offline-terugval). Alleen op https. */
     if ("serviceWorker" in navigator && location.protocol === "https:") {
       try {
