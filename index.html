@@ -6,32 +6,28 @@
   <!-- frame-ancestors hoort in een HTTP-header (Caddyfile.example), niet in een meta-tag: browsers negeren hem hier en loggen een CSP-fout. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; img-src 'self' data: https: blob:; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://seasonal-api.open-meteo.com https://api.met.no https://api.bigdatacloud.net https://get.geojs.io https://ipapi.co https://nominatim.openstreetmap.org https://api.allorigins.win https://api.rainviewer.com https://tilecache.rainviewer.com https://openrouter.ai; font-src 'self' https://fonts.gstatic.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <title>ClimoraWeather — Weer tot 40 dagen vooruit</title>
+  <title>Climora — Jouw dag, jouw weer</title>
   <meta name="description" content="Het weer tot 40 dagen vooruit — duidelijk, betrouwbaar en snel. Regenradar, luchtkwaliteit en lange-termijnverwachting voor jouw plek." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%232563eb'/%3E%3Ccircle cx='21' cy='11' r='4.5' fill='%23f59e0b'/%3E%3Cpath d='M8 22a5.5 5.5 0 1 1 .8-10.9A8 8 0 0 1 24 9.5a6.8 6.8 0 0 1 1.4 13.4z' fill='white'/%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/style.css?v=20261207ui14" />
+  <link rel="stylesheet" href="css/style.css?v=20261208v7" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
-  <link rel="stylesheet" href="css/ui-refresh.css?v=20261207ui14" />
-  <link rel="stylesheet" href="css/theme.css?v=20261207ui14" />
-  <link rel="stylesheet" href="css/polish.css?v=20261207ui14" />
-  <link rel="stylesheet" href="css/dashboard-v6.css?v=20261207ui14" />
-  <link rel="stylesheet" href="css/glass-v5.css?v=20261207ui14" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="css/dashboard-v6.css?v=20261208v7" />
+  <link rel="stylesheet" href="css/climora-v7.css?v=20261208v7" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <meta name="theme-color" content="#cde7ff" />
+  <meta name="theme-color" content="#f6f7fa" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 </head>
 <body>
-  <!-- Levende aurora-achtergrond: hierdoor leest het glas echt als glas -->
-  <div class="aurora" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
+  <a class="skip-link" href="#app" id="skip-link">Ga naar het weer</a>
   <!-- ── Laadscherm ─────────────────────────────────── -->
-  <div id="loading" class="loading-screen">
+  <div id="loading" class="loading-screen" role="status" aria-live="polite">
     <div class="spinner"></div>
-    <p class="loading-brand">ClimoraWeather</p>
+    <p class="loading-brand">Climora</p>
     <p class="loading-step" id="loading-text">Weer ophalen…</p>
   </div>
 
@@ -39,14 +35,14 @@
     <!-- ── Header + navigatie ─────────────────────────── -->
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand" id="brand-loc">
+        <button type="button" class="brand" id="brand-loc" aria-label="Climora — vandaag">
           <svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="bsun" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f97316"/></linearGradient><linearGradient id="bcld" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9db1cd"/><stop offset="1" stop-color="#5d7396"/></linearGradient></defs><circle cx="22" cy="11" r="5.5" fill="url(#bsun)"/><g stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"><line x1="22" y1="2.5" x2="22" y2="4.2"/><line x1="29.5" y1="11" x2="30.8" y2="11"/><line x1="27.3" y1="5.7" x2="28.4" y2="4.6"/></g><path d="M8 22a6 6 0 1 1 .9-11.94A9 9 0 0 1 26 8.5 7.5 7.5 0 0 1 27.5 22z" fill="url(#bcld)"/></svg>
-          <div>
+          <span>
             <span class="brand-name">Climora</span>
             <span class="brand-loc" id="location-name">—</span>
-          </div>
-        </div>
-        <nav class="nav-tabs" id="nav-tabs">
+          </span>
+        </button>
+        <nav class="nav-tabs" id="nav-tabs" aria-label="Weerpagina’s">
           <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
           <button class="nav-tab active" data-page="home" id="tab-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg><span>Vandaag</span></button>
           <button class="nav-tab" data-page="days40" id="tab-days40"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="17" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18M8 13h3m-3 4h3m3-4h3"/></svg><span>40 dagen</span></button>
@@ -62,31 +58,47 @@
             <option value="en">EN</option>
             <option value="de">DE</option>
           </select>
-          <button id="search-btn" class="icon-btn" title="Zoeken" aria-label="Zoeken">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <button id="search-btn" class="icon-btn search-trigger" title="Plaats zoeken" aria-label="Plaats zoeken" aria-expanded="false" aria-controls="search-panel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <span id="search-label">Plaats zoeken</span>
           </button>
         </div>
       </div>
       <!-- Zoekpaneel -->
       <div id="search-panel" class="search-panel hidden">
-        <input id="search-input" type="search" autocomplete="off" placeholder="Zoek een stad of plaats…" />
-        <div id="search-results" class="search-results hidden"></div>
+        <label class="sr-only" for="search-input" id="search-input-label">Zoek een stad of plaats</label>
+        <input id="search-input" type="search" autocomplete="off" placeholder="Zoek een stad of plaats…" aria-controls="search-results" />
+        <div id="search-results" class="search-results hidden" aria-live="polite"></div>
       </div>
     </header>
 
-    <div id="error-banner" class="error-banner hidden"></div>
-    <div id="warnings-banner" class="warnings hidden"></div>
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+    <div id="warnings-banner" class="warnings hidden" role="status"></div>
     <div id="fav-strip" class="fav-strip hidden" aria-label="Favoriete plaatsen"></div>
 
-    <main id="app">
+    <main id="app" tabindex="-1">
+      <div class="dashboard-heading">
+        <div class="heading-copy">
+          <p id="dashboard-kicker" class="dashboard-kicker">Jouw dag, jouw weer.</p>
+          <h1 id="dashboard-location">Het weer bij jou</h1>
+          <p id="dashboard-date" class="dashboard-date"></p>
+        </div>
+        <button type="button" id="use-location" class="btn-location">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+          <span id="location-button-label">Mijn locatie</span>
+        </button>
+      </div>
       <!-- ── PAGINA: Home (Publiek) ─────────────────── -->
       <section id="page-home" class="page">
         <div class="grid-2">
           <div class="hero-card" id="hero-card">
             <div class="hero-scene" id="hero-scene" aria-hidden="true"></div>
             <div class="hero-top">
-              <h2 id="hero-verdict" class="hero-verdict">—</h2>
-              <span class="hd-live" id="hero-live">LIVE</span>
+              <div class="hero-heading">
+                <p id="hero-eyebrow" class="hero-eyebrow">Het weer op dit moment</p>
+                <h2 id="hero-verdict" class="hero-verdict">—</h2>
+              </div>
+              <span class="hd-live" id="hero-live">Actueel</span>
             </div>
             <div class="hero-main">
               <div class="hero-icon" id="hero-icon"></div>
@@ -98,14 +110,17 @@
             <p id="hero-desc" class="hero-desc">—</p>
             <p id="hero-rarity" class="hero-rarity hidden"></p>
             <div class="hero-chips" id="hero-chips"></div>
-            <ul class="hero-details" id="hero-details"></ul>
+            <details class="hero-extra">
+              <summary id="hero-details-label">Meer over vandaag</summary>
+              <ul class="hero-details" id="hero-details"></ul>
+            </details>
           </div>
           <div class="card radar-card">
             <div class="radar-card-head">
               <h2 id="radar-mini-title">Regenradar</h2>
-              <span class="hd-live">LIVE</span>
+              <span class="radar-provider">RainViewer</span>
             </div>
-            <div id="radar-mini" class="radar-mini"></div>
+            <div id="radar-mini" class="radar-mini" role="button" tabindex="0" aria-label="Open de volledige regenradar"></div>
             <p class="radar-line" id="radar-summary">—</p>
             <p class="radar-line muted" id="radar-next">—</p>
             <button id="btn-open-radar" class="btn-primary">Open radar</button>
@@ -116,19 +131,25 @@
         <div class="grid-4" id="overview-grid"></div>
         <p id="model-devs" class="model-devs hidden"></p>
 
-        <div class="card">
-          <h2 id="h-hours">Komende 24 uur</h2>
+        <div class="card hours-card">
+          <div class="card-heading">
+            <h2 id="h-hours">Komende 24 uur</h2>
+            <span id="hours-hint" class="scroll-hint">Tik op een uur voor details</span>
+          </div>
           <p class="muted small" id="hours-sub"></p>
           <div class="hour-strip" id="hour-strip"></div>
-          <div class="hscroll"><canvas id="hourly-chart" height="170"></canvas></div>
+          <div class="hscroll"><canvas id="hourly-chart" height="170" role="img" aria-label="Temperatuur en neerslag per uur"></canvas></div>
           <button id="hours-more" class="hours-toggle hidden" type="button"></button>
           <p class="muted small" id="chart-caption" style="margin-top:8px"></p>
           <p class="muted small" id="chart-local" style="margin-top:2px"></p>
         </div>
 
         <div class="grid-2">
-          <div class="card">
-            <h2 id="h-week">Komende 7 dagen</h2>
+          <div class="card week-card">
+            <div class="card-heading">
+              <h2 id="h-week">Komende 7 dagen</h2>
+              <button type="button" id="week-more" class="text-button">Bekijk 40 dagen →</button>
+            </div>
             <div class="week-strip" id="week-strip"></div>
           </div>
         </div>
@@ -196,11 +217,15 @@
     </main>
 
     <footer class="footer">
-      <p id="footer-days"></p>
-      <p id="footer-sources"></p>
-      <p id="footer-fresh"></p>
-      <p id="footer-disclaimer"></p>
-      <p><a href="privacy.html" id="link-privacy">Privacy</a> · <a href="voorwaarden.html" id="link-terms">Voorwaarden</a></p>
+      <div class="footer-brand"><strong>Climora<span>.</span></strong><p id="footer-tagline">Jouw dag, jouw weer.</p></div>
+      <details class="footer-details">
+        <summary id="footer-details-label">Over onze weergegevens</summary>
+        <p id="footer-days"></p>
+        <p id="footer-sources"></p>
+        <p id="footer-fresh"></p>
+        <p id="footer-disclaimer"></p>
+      </details>
+      <p class="footer-links"><a href="privacy.html" id="link-privacy">Privacy</a> · <a href="voorwaarden.html" id="link-terms">Voorwaarden</a></p>
     </footer>
 
     <div id="notice-stack" class="notice-stack">
@@ -223,17 +248,18 @@
     </div>
   </div>
 
+  <noscript><p class="noscript-notice">Climora heeft JavaScript nodig om actuele weergegevens op te halen. Schakel JavaScript in en laad de pagina opnieuw.</p></noscript>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
-  <script src="js/i18n.js?v=20261207ui14"></script>
-  <script src="js/icons.js?v=20261207ui14"></script>
-  <script src="js/api.js?v=20261207ui14"></script>
-  <script src="js/neuralnet.js?v=20261207ui14"></script>
-  <script src="js/caelia-knowledge.js?v=20261207ui14"></script>
-  <script src="js/federate.js?v=20261207ui14"></script>
-  <script src="js/captain.js?v=20261207ui14"></script>
-  <script src="js/caelia.js?v=20261207ui14"></script>
-  <script src="js/chart.js?v=20261207ui14"></script>
-  <script src="js/radar.js?v=20261207ui14"></script>
-  <script src="js/main.js?v=20261207ui14"></script>
+  <script src="js/i18n.js?v=20261208v7"></script>
+  <script src="js/icons.js?v=20261208v7"></script>
+  <script src="js/api.js?v=20261208v7"></script>
+  <script src="js/neuralnet.js?v=20261208v7"></script>
+  <script src="js/caelia-knowledge.js?v=20261208v7"></script>
+  <script src="js/federate.js?v=20261208v7"></script>
+  <script src="js/captain.js?v=20261208v7"></script>
+  <script src="js/caelia.js?v=20261208v7"></script>
+  <script src="js/chart.js?v=20261208v7"></script>
+  <script src="js/radar.js?v=20261208v7"></script>
+  <script src="js/main.js?v=20261208v7"></script>
 </body>
 </html>

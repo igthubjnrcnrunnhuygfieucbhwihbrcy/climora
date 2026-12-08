@@ -143,7 +143,7 @@
 
   async function fetchOmModel(lat, lon, modelId) {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-      `&daily=${DAILY_VARS}&timezone=auto&forecast_days=16&models=${modelId}`;
+      `&daily=${DAILY_VARS}&timezone=auto&wind_speed_unit=ms&forecast_days=16&models=${modelId}`;
     const data = await jfetch(url);
     return data.daily ? { modelId, daily: data.daily, utcOffsetSeconds: data.utc_offset_seconds || 0 } : null;
   }
@@ -173,6 +173,7 @@
 
     for (const date of dates) {
       let tmax = -Infinity, tmin = Infinity, feelsMax = -Infinity, precip = 0, windMax = 0, pSum = 0, pN = 0, dirX = 0, dirY = 0, dirN = 0, code = 3, noonDist = 99;
+      let precipN = 0, windN = 0;
       for (const e of dayMap[date]) {
         const det = (e.data && e.data.instant && e.data.instant.details) || {};
         const h = toLocal(e.time).getUTCHours();
@@ -181,7 +182,7 @@
           tmin = Math.min(tmin, det.air_temperature);
         }
         if (det.air_temperature_max != null) tmax = Math.max(tmax, det.air_temperature_max);
-        if (det.wind_speed != null) windMax = Math.max(windMax, det.wind_speed);
+        if (Number.isFinite(det.wind_speed)) { windMax = Math.max(windMax, det.wind_speed); windN++; }
         if (det.air_pressure_at_sea_level != null) { pSum += det.air_pressure_at_sea_level; pN++; }
         if (det.wind_from_direction != null) {
           const rad = det.wind_from_direction * Math.PI / 180;
@@ -189,7 +190,7 @@
         }
         const n1h = e.data && e.data.next_1_hours;
         if (n1h) {
-          if (n1h.details && n1h.details.precipitation_amount != null) precip += n1h.details.precipitation_amount;
+          if (n1h.details && Number.isFinite(n1h.details.precipitation_amount)) { precip += n1h.details.precipitation_amount; precipN++; }
           if (n1h.summary && n1h.summary.symbol_code) {
             const sc = n1h.summary.symbol_code;
             const dist = Math.abs(h - 13);
@@ -202,12 +203,12 @@
           }
         }
       }
-      daily.temperature_2m_max.push(Math.round(tmax * 10) / 10);
-      daily.temperature_2m_min.push(Math.round(tmin * 10) / 10);
+      daily.temperature_2m_max.push(Number.isFinite(tmax) ? Math.round(tmax * 10) / 10 : null);
+      daily.temperature_2m_min.push(Number.isFinite(tmin) ? Math.round(tmin * 10) / 10 : null);
       daily.apparent_temperature_max.push(null); /* MET geeft geen gevoelstemperatuur per dag */
-      daily.precipitation_sum.push(Math.round(precip * 10) / 10);
+      daily.precipitation_sum.push(precipN ? Math.round(precip * 10) / 10 : null);
       daily.precipitation_probability_max.push(null);
-      daily.wind_speed_10m_max.push(Math.round(windMax * 10) / 10);
+      daily.wind_speed_10m_max.push(windN ? Math.round(windMax * 10) / 10 : null);
       daily.wind_direction_10m_dominant.push(dirN ? Math.round(((Math.atan2(dirY, dirX) * 180 / Math.PI) + 360) % 360) : null);
       daily.weather_code.push(code);
       daily.pressure_msl.push(pN ? Math.round(pSum / pN) : null);
@@ -218,26 +219,29 @@
   /* ── 15-minuten-nowcast (voor RainNowcast) ─────────── */
   async function fetchMinutely15(lat, lon) {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-      `&minutely_15=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m,cloud_cover` +
-      `&timezone=auto&forecast_days=3`;
+      `&minutely_15=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m` +
+      `&timezone=auto&wind_speed_unit=ms&forecast_days=3`;
     const data = await jfetch(url);
     const m = data.minutely_15 || {};
     const out = [];
     const now = new Date();
     for (let i = 0; i < (m.time || []).length; i++) {
-      const ts = new Date(m.time[i]).getTime();
+      /* API-tijden zijn lokale tijden van de gekozen plaats, niet die van
+         het toestel. Gebruik de meegeleverde verschuiving bij selectie. */
+      const ts = Date.parse(m.time[i] + "Z") - (data.utc_offset_seconds || 0) * 1000;
       if (ts < now.getTime() - 900000) continue;
       const [h, min] = m.time[i].slice(11, 16).split(":").map(Number);
       out.push({
+        time: m.time[i],
         date: m.time[i].slice(0, 10),
         timeLabel: m.time[i].slice(11, 16),
         minutes: h * 60 + min,
         temp: m.temperature_2m ? m.temperature_2m[i] : null,
         feelsLike: m.apparent_temperature ? m.apparent_temperature[i] : null,
         code: m.weather_code ? m.weather_code[i] : 3,
-        precip: m.precipitation ? m.precipitation[i] : 0,
-        precipProb: m.precipitation_probability ? m.precipitation_probability[i] : 0,
-        wind: m.wind_speed_10m ? m.wind_speed_10m[i] : 0,
+        precip: m.precipitation ? m.precipitation[i] : null,
+        precipProb: null, /* kans wordt door Open-Meteo op uur-/dagniveau geleverd */
+        wind: m.wind_speed_10m ? m.wind_speed_10m[i] : null,
         gusts: m.wind_gusts_10m ? m.wind_gusts_10m[i] : null,
         humidity: m.relative_humidity_2m ? m.relative_humidity_2m[i] : null,
         cloud: m.cloud_cover ? m.cloud_cover[i] : null,
@@ -253,14 +257,14 @@
   /* ── Uurdata (48 uur) ──────────────────────────────── */
   async function fetchHourly(lat, lon) {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-      `&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure` +
-      `&timezone=auto&forecast_days=3&models=best_match`;
+      `&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,is_day` +
+      `&timezone=auto&wind_speed_unit=ms&forecast_days=3&models=best_match`;
     const data = await jfetch(url);
     const h = data.hourly || {};
     const now = Date.now();
     const out = [];
     for (let i = 0; i < (h.time || []).length; i++) {
-      const ts = new Date(h.time[i]).getTime();
+      const ts = Date.parse(h.time[i] + "Z") - (data.utc_offset_seconds || 0) * 1000;
       if (ts < now - 3600000) continue;
       const [hh, mm] = h.time[i].slice(11, 16).split(":").map(Number);
       out.push({
@@ -272,6 +276,7 @@
         precipProb: h.precipitation_probability ? h.precipitation_probability[i] : null,
         precip: h.precipitation[i],
         code: h.weather_code[i],
+        isDay: h.is_day && h.is_day[i] != null ? h.is_day[i] === 1 : null,
         wind: h.wind_speed_10m[i],
         windDir: h.wind_direction_10m ? h.wind_direction_10m[i] : null,
         gusts: h.wind_gusts_10m ? h.wind_gusts_10m[i] : null,

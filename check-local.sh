@@ -28,7 +28,7 @@ SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
 sleep 1
 
-paths="docs/VERBETERPLAN.md index.html privacy.html voorwaarden.html css/style.css css/ui-refresh.css css/theme.css css/polish.css css/dashboard-v6.css css/glass-v5.css assets/scenes/clear.jpg assets/scenes/partly.jpg assets/scenes/cloudy.jpg assets/scenes/fog.jpg assets/scenes/drizzle.jpg assets/scenes/rain.jpg assets/scenes/storm.jpg assets/scenes/snow.jpg \
+paths="docs/VERBETERPLAN.md docs/DASHBOARD-V7.md index.html privacy.html voorwaarden.html css/style.css css/climora-v7.css css/dashboard-v6.css assets/scenes/clear.jpg assets/scenes/partly.jpg assets/scenes/cloudy.jpg assets/scenes/fog.jpg assets/scenes/drizzle.jpg assets/scenes/rain.jpg assets/scenes/storm.jpg assets/scenes/snow.jpg \
 js/i18n.js js/icons.js js/api.js js/neuralnet.js js/caelia-knowledge.js js/models.js js/slm.js js/vault.js js/health.js js/guardian.js js/federate.js js/captain.js js/caelia.js \
 js/chart.js js/radar.js js/main.js data/collective-brain.json docs/DOMEIN.md docs/BEHEER.md"
 
@@ -49,6 +49,7 @@ PY
 
 echo "── 3/3 AI-logica (Captain + CAELIA) ─────────────────"
 if command -v node >/dev/null 2>&1; then
+  if ! node tests/test-ui-v7.js; then FAIL=1; fi
   if node -e '
     global.window = global;
     global.localStorage = { _s:{}, getItem(k){return this._s[k]??null}, setItem(k,v){this._s[k]=String(v)} };
