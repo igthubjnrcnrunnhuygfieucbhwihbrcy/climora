@@ -6,9 +6,35 @@
 
   const instances = new Map(); /* elementId -> { map, radarLayer, timer, frames, data, idx, playing } */
 
+  /* Leaflet (css + js) pas laden wanneer een radar echt nodig is:
+     scheelt ~150 KB parse/eval bij elke start die alleen "Vandaag" bekijkt. */
+  let leafletPromise = null;
+  function loadLeaflet() {
+    if (typeof L !== "undefined") return Promise.resolve();
+    if (leafletPromise) return leafletPromise;
+    leafletPromise = new Promise((resolve, reject) => {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      css.integrity = "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=";
+      css.crossOrigin = "anonymous";
+      document.head.appendChild(css);
+      const s = document.createElement("script");
+      s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      s.integrity = "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=";
+      s.crossOrigin = "anonymous";
+      s.onload = () => resolve();
+      s.onerror = () => { leafletPromise = null; reject(new Error("Leaflet kon niet laden")); };
+      document.head.appendChild(s);
+    });
+    return leafletPromise;
+  }
+
   async function init(lat, lon, elementId, zoom) {
     const el = document.getElementById(elementId || "radar-map");
-    if (!el || typeof L === "undefined") return;
+    if (!el) return;
+    try { await loadLeaflet(); } catch { return; }
+    if (typeof L === "undefined") return;
 
     destroy(elementId);
 

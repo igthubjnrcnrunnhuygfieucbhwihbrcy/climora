@@ -332,3 +332,15 @@ footer {
   .nav-pill { transition: none !important; }
   .card, .icon-btn, .btn-secondary, .hour-cell, .day-row, .fav-chip, .week-cell { transition: none !important; }
 }
+
+/* ─── Lichter op smalle apparaten: zelfde ontwerp, minder GPU ───
+   Achtergrond-blur en aurora-animatie zijn de duurste effecten op
+   telefoons. Hier zachtere waarden; desktop blijft onveranderd. */
+@media (max-width: 720px) {
+  .aurora { opacity: .32; }
+  .aurora i { filter: blur(46px); animation-duration: 96s; }
+  .card, .hero-card, .topbar, #cookie-notice, .install-banner {
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(10px) saturate(140%);
+  }
+}

@@ -344,6 +344,7 @@
 
     /* Meteen tonen: de app is nu bruikbaar */
     renderAll(false);
+    saveSnapshot();
 
     /* Fase 2 — verfijningen op de achtergrond: luchtkwaliteit, waarschuwingen,
        lange termijn en het lerende brein. */
@@ -600,7 +601,7 @@
       : "";
 
     /* Mini-radar in de hero-kaart */
-    window.ClimoraRadar.init(loc.lat, loc.lon, "radar-mini", 7);
+    queueRadarMini(loc);
 
     /* Snel overzicht */
     renderOverview(d0, current);
@@ -629,6 +630,63 @@
     if (code === 3) return "cloudy";
     if (code === 1 || code === 2) return "partly";
     return "clear";
+  }
+
+  /* Instant boot: laatste bekende weergave direct uit localStorage tonen
+     en daarna stilletjes verversen. Cache is een extra — valt hij weg,
+     dan start de app gewoon zoals altijd. */
+  function snapshotKey() {
+    if (!state.location) return null;
+    return "climora_snap_" + Math.round(state.location.lat * 100) + "_" + Math.round(state.location.lon * 100);
+  }
+  function saveSnapshot() {
+    const k = snapshotKey();
+    if (!k) return;
+    try {
+      localStorage.setItem(k, JSON.stringify({
+        t: Date.now(),
+        daily: state.daily,
+        hourly: state.hourly.slice(0, 48),
+        min15: state.min15.slice(0, 12),
+        extended: state.extended,
+      }));
+    } catch { /* quota: nooit kritiek */ }
+  }
+  function trySnapshotBoot() {
+    const k = snapshotKey();
+    if (!k) return false;
+    let snap = null;
+    try { snap = JSON.parse(localStorage.getItem(k)); } catch { return false; }
+    if (!snap || !Array.isArray(snap.daily) || !snap.daily.length) return false;
+    if (Date.now() - (snap.t || 0) > 6 * 3600 * 1000) return false;
+    state.daily = snap.daily;
+    state.hourly = Array.isArray(snap.hourly) ? snap.hourly : [];
+    state.min15 = Array.isArray(snap.min15) ? snap.min15 : [];
+    state.extended = Array.isArray(snap.extended) ? snap.extended : [];
+    try { renderAll(false); } catch { return false; }
+    return true;
+  }
+
+  /* Mini-radar pas initialiseren zodra de kaart in beeld komt (of direct als
+     de browser geen IntersectionObserver kent). Scheelt Leaflet-parse werk. */
+  let miniRadarStarted = false;
+  function queueRadarMini(loc) {
+    const el = $("radar-mini");
+    if (!el) return;
+    if (miniRadarStarted || !("IntersectionObserver" in window)) {
+      miniRadarStarted = true;
+      window.ClimoraRadar.init(loc.lat, loc.lon, "radar-mini", 7);
+      return;
+    }
+    miniRadarStarted = true;
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) {
+        io.disconnect();
+        const l = state.location;
+        if (l) window.ClimoraRadar.init(l.lat, l.lon, "radar-mini", 7);
+      }
+    }, { rootMargin: "250px" });
+    io.observe(el);
   }
 
   function skyClass(code, day) {
@@ -1116,7 +1174,7 @@
       renderNowcast();
     }
     if (page === "home" && state.location) {
-      window.ClimoraRadar.init(state.location.lat, state.location.lon, "radar-mini", 7);
+      queueRadarMini(state.location);
     }
   }
 
@@ -1430,6 +1488,8 @@
     });
     setLoadingStep("load_locate");
     state.location = await resolveLocation();
+    /* Eerst de laatste bekende weergave tonen (0 ms), daarna verversen. */
+    trySnapshotBoot();
     await loadWeather();
   }
 
