@@ -415,23 +415,79 @@
     if (brainArchive && state.extended.length) startCaeliaBrain(brainArchive);
   }
 
+  function caeliaReady(ev) {
+    /* het brein verbetert de lange termijn onzichtbaar op de achtergrond */
+    if (Array.isArray(ev.extended) && ev.extended.length) state.extended = ev.extended;
+    state.caeliaBrain = ev.report || null;
+    try { renderScoreboard(); } catch { /* scoreboard mag nooit breken */ }
+    if (state.page === "days40") { state.quiet = true; document.body.classList.add("no-anim"); renderDays40(); }
+  }
+
+  function directCaeliaBrain(payload) {
+    /* Nette terugval (Node/vm-tests, oude browsers, worker-fout): de
+       directe aanroep — exact het gedrag vóór de Web Worker. */
+    try {
+      Caelia().startCaeliaBrain(payload, ev => { if (ev.phase === "ready") caeliaReady(ev); });
+    } catch { /* brein nooit blokkeren */ }
+  }
+
   async function startCaeliaBrain(archive) {
     const loc = state.location;
     try {
-      /* collectieve snapshot ophalen vóór training (collectieve warm start) */
-      if (window.ClimoraFederate) { try { await window.ClimoraFederate.fetchSnapshot(); } catch { /* offline ok */ } }
-      Caelia().startCaeliaBrain({
+      /* collectieve snapshot ophalen vóór training (collectieve warm start);
+         in de worker draait federate.js niet mee, dus de gewichten gaan mee in de payload */
+      let collective = null;
+      if (window.ClimoraFederate) {
+        try { await window.ClimoraFederate.fetchSnapshot(); } catch { /* offline ok */ }
+        try { collective = window.ClimoraFederate.warmFor(loc.lat, loc.lon); } catch { collective = null; }
+      }
+      const payload = {
         lat: loc.lat, lon: loc.lon,
-        daily: state.daily, extended: state.extended, archive,
-      }, ev => {
-        /* het brein verbetert de lange termijn onzichtbaar op de achtergrond */
-        if (ev.phase === "ready") {
-          if (Array.isArray(ev.extended) && ev.extended.length) state.extended = ev.extended;
-          state.caeliaBrain = ev.report || null;
-          try { renderScoreboard(); } catch { /* scoreboard mag nooit breken */ }
-          if (state.page === "days40") { state.quiet = true; document.body.classList.add("no-anim"); renderDays40(); }
-        }
-      });
+        daily: state.daily, extended: state.extended, archive, collective,
+      };
+      /* Web Worker: de zware training (neuraal + boosting + RNN + AnEn) draait
+         off-thread zodat scrollen soepel blijft. Zonder Worker-ondersteuning
+         of bij een fout/timeout: nette terugval naar directCaeliaBrain. */
+      let w = null;
+      try {
+        if (typeof Worker === "undefined") { directCaeliaBrain(payload); return; }
+        w = new Worker("js/caelia-worker.js?v=20261216ui20");
+        w.onerror = () => { try { w.terminate(); } catch { /* negeer */ } directCaeliaBrain(payload); };
+        w.onmessage = (msg) => {
+          const d = msg.data || {};
+          if (d.type === "done" && d.ev) {
+            try { w.terminate(); } catch { /* negeer */ }
+            /* warm start/metadata/gedachten uit de worker-shim terug naar localStorage */
+            try {
+              const st = d.storage || {};
+              for (const k of Object.keys(st)) localStorage.setItem(k, st[k]);
+            } catch { /* vol of privémodus: negeer */ }
+            /* donatie aan het collectieve brein na een geslaagde poort */
+            try {
+              const rep = d.ev.report;
+              if (window.ClimoraFederate && rep && rep.qualityGate && rep.qualityGate.passed && rep.weightsPayload) {
+                window.ClimoraFederate.donate(loc.lat, loc.lon, rep.weightsPayload, 1, rep.brainVersion || "v11");
+              }
+            } catch { /* federatie mag nooit breken */ }
+            caeliaReady(d.ev);
+          } else if (d.type === "error") {
+            try { w.terminate(); } catch { /* negeer */ }
+            directCaeliaBrain(payload);
+          }
+        };
+        /* bestaande brein-gewichten/metadata als seed meegeven aan de shim */
+        const seed = {};
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && (k.indexOf("caelia_brain_") === 0 || k === "caelia_thoughts_v1")) seed[k] = localStorage.getItem(k);
+          }
+        } catch { /* negeer */ }
+        w.postMessage({ type: "train", payload, storage: seed });
+      } catch {
+        try { if (w) w.terminate(); } catch { /* negeer */ }
+        directCaeliaBrain(payload);
+      }
     } catch { /* brein nooit blokkeren */ }
   }
 
@@ -1098,10 +1154,12 @@
     $("daily-rows").innerHTML = all.map((d, i) => rowHtml(d, i)).join("");
 
     /* Grafiek: maxima/minima over 40 dagen; P10–P90 alleen waar het modelspreiding is (dag 1–16). */
+    /* Grafiek: maxima/minima over 40 dagen; P10–P90 over de hele periode —
+       dag 1–16 uit de modelspreiding, dag 17–40 uit de AnEn-pijler. */
     const chartCopy = {
-      nl: { title: "Temperatuurtrend", sub: "Dagelijkse maxima en minima voor de komende 40 dagen", max: "Maximum", min: "Minimum", spread: "Onzekerheid dag 1–16", foot: "De band toont de modelspreiding voor dag 1–16. Vanaf dag 17 zie je de langetermijnindicatie op basis van weersregimes.", clim: "Normaal deze tijd van jaar", split: "Dag 17 · lange termijn" },
-      en: { title: "Temperature trend", sub: "Daily highs and lows for the next 40 days", max: "High", min: "Low", spread: "Uncertainty days 1–16", foot: "The band shows model spread for days 1–16. From day 17 onward, the chart shows the long-range outlook based on weather regimes.", clim: "Normal for this time of year", split: "Day 17 · long range" },
-      de: { title: "Temperaturtrend", sub: "Tägliche Höchst- und Tiefstwerte für die nächsten 40 Tage", max: "Maximum", min: "Minimum", spread: "Unsicherheit Tag 1–16", foot: "Das Band zeigt die Modellstreuung für Tag 1–16. Ab Tag 17 folgt die Langfristindikation anhand der Wetterregime.", clim: "Üblich diese Jahreszeit", split: "Tag 17 · langfristig" }
+      nl: { title: "Temperatuurtrend", sub: "Dagelijkse maxima en minima voor de komende 40 dagen", max: "Maximum", min: "Minimum", spread: "Onzekerheid P10–P90 (dag 1–40)", foot: "De band toont de onzekerheid (P10–P90) voor dag 1–40: smal in week 1, breder richting dag 40. Vanaf dag 17 uit 12 jaar analoge dagen.", clim: "Normaal deze tijd van jaar", split: "Dag 17 · lange termijn" },
+      en: { title: "Temperature trend", sub: "Daily highs and lows for the next 40 days", max: "High", min: "Low", spread: "Uncertainty P10–P90 (days 1–40)", foot: "The band shows uncertainty (P10–P90) for days 1–40: narrow in week 1, wider toward day 40. From day 17 based on 12 years of analogue days.", clim: "Normal for this time of year", split: "Day 17 · long range" },
+      de: { title: "Temperaturtrend", sub: "Tägliche Höchst- und Tiefstwerte für die nächsten 40 Tage", max: "Maximum", min: "Minimum", spread: "Unsicherheit P10–P90 (Tag 1–40)", foot: "Das Band zeigt die Unsicherheit (P10–P90) für Tag 1–40: schmal in Woche 1, breiter Richtung Tag 40. Ab Tag 17 aus 12 Jahren Analogtagen.", clim: "Üblich diese Jahreszeit", split: "Tag 17 · langfristig" }
     };
     const chartText = chartCopy[I18N().lang] || chartCopy.nl;
     $("forecast-chart-title").textContent = chartText.title;
@@ -1114,8 +1172,8 @@
     const chartPoints = all.map((d, i) => ({
       tmax: d.tmax == null ? null : u.temp(d.tmax),
       tmin: d.tmin == null ? null : u.temp(d.tmin),
-      p10: i < 16 && d.tmaxP10 != null ? u.temp(d.tmaxP10) : (i < 16 && d.tmax != null ? u.temp(d.tmax) : null),
-      p90: i < 16 && d.tmaxP90 != null ? u.temp(d.tmaxP90) : (i < 16 && d.tmax != null ? u.temp(d.tmax) : null),
+      p10: d.tmaxP10 != null ? u.temp(d.tmaxP10) : (d.tmax != null ? u.temp(d.tmax) : null),
+      p90: d.tmaxP90 != null ? u.temp(d.tmaxP90) : (d.tmax != null ? u.temp(d.tmax) : null),
       precip: d.precipProb != null ? Math.max(0, Math.min(1, d.precipProb / 100)) : null,
       regime: d.regime || null,
       date: d.date,
@@ -1335,14 +1393,24 @@
       }
     } catch { /* federatie mag nooit breken */ }
 
+    /* AnEn-pijler (dag 17-40): analogen, verrijkte dagen en de data-gedreven
+       weging — direct zichtbaar zodra het brein klaar is, dus ook bij een
+       eerste bezoek zonder eigen Captain-verificaties. */
+    const anen = state.caeliaBrain && state.caeliaBrain.anen ? state.caeliaBrain.anen : null;
+    let anenRow = "";
+    if (anen && anen.k) {
+      const wTxt = anen.wA != null ? anen.wA.toString().replace(".", ",") : "\u2013";
+      anenRow = `<div class="sb-row"><span>${escapeHtml(I18N().t("sb_anen", { k: anen.k, d: anen.days != null ? anen.days : 0, w: wTxt }))}</span></div>`;
+    }
+
     if (!hasData && !gate) {
-      body.innerHTML = `<p class="muted small">${escapeHtml(I18N().t("sb_empty"))}</p>` + weightsHtml + collective;
+      body.innerHTML = `<p class="muted small">${escapeHtml(I18N().t("sb_wait"))}</p>` + weightsHtml + collective;
       return;
     }
     const gateInfo = gate
       ? `<p class="muted small sb-gate-info">${escapeHtml(I18N().t("sb_gate_info", { ai: gate.validationC, base: gate.baselineC }))}</p>`
       : "";
-    body.innerHTML = badge
+    body.innerHTML = badge + anenRow
       + (rows.length ? `<div class="sb-rows">${rows.join("")}</div>` : "")
       + gateInfo + weightsHtml + collective;
   }

@@ -850,14 +850,54 @@
     return { anchorDate: anchor.date, byLead, k: top.length };
   }
 
+  /* Data-gedreven AnEn-weging: kies het blend-gewicht (wA) op de
+     onaangeroerde holdout uit een klein raster, i.p.v. een vaste 0,3/0,45.
+     Voor holdout-ankers wordt de AnEn-voorspelling van dat moment nagemeten
+     tegen de werkelijke dagen 17-40 vooruit, tegen de klimaatnormaal als
+     tegenhanger van het brein. Lekkvrij: de analogen van een holdout-anker
+     komen per constructie uit het verleden (|i - anker| < 90 uitgesloten)
+     en de klimaatnormalen zijn uitsluitend met trainingsdagen gebouwd. */
+  const WA_CANDIDATES = [0.15, 0.3, 0.45, 0.6];
+  function pickAnalogWeight(days, clim, boundaryIdxAbs) {
+    try {
+      const n = days.length;
+      const se = WA_CANDIDATES.map(() => 0);
+      let cnt = 0, anchors = 0;
+      for (let a = n - 41; a > boundaryIdxAbs; a -= 45) {
+        const anen = analogEnsemble(days, clim, a);
+        if (!anen || !anen.byLead) continue;
+        anchors++;
+        for (let lead = 17; lead <= 40; lead++) {
+          const target = days[a + lead];
+          const av = anen.byLead[lead];
+          if (!target || target.tmax == null || !av || av.p50 == null) continue;
+          const st = clim.stats(dayOfYear(target.date), "tmax");
+          if (!st || !Number.isFinite(st.mean)) continue;
+          cnt++;
+          for (let ci = 0; ci < WA_CANDIDATES.length; ci++) {
+            const pred = (1 - WA_CANDIDATES[ci]) * st.mean + WA_CANDIDATES[ci] * av.p50;
+            se[ci] += (pred - target.tmax) ** 2;
+          }
+        }
+      }
+      /* Te weinig holdout-evaluatie? Dan de vaste weging blijven gebruiken. */
+      if (cnt < 60 || anchors < 3) return null;
+      let best = 0;
+      for (let ci = 1; ci < se.length; ci++) if (se[ci] < se[best]) best = ci;
+      return WA_CANDIDATES[best];
+    } catch { return null; }
+  }
+
   /* AnEn-blend voor dag 17-40. Bij een geslaagde poort is het brein leidend
      (70/30); bij een afkeur draagt het AnEn zwaarder bij (55/45), zodat de
      banden en neerslagkansen realistisch blijven i.p.v. een vlakke
      klimaatnormaal. Werkt op datum-afstand vanaf het anker, dus robuust
-     tegen een archief dat een dag eerder eindigt. */
-  function blendAnalogEnsemble(dayList, anen, passed) {
+     tegen een archief dat een dag eerder eindigt. Als er een data-gedreven
+     weging (pickAnalogWeight) beschikbaar is, gaat die voorrang krijgen
+     boven de vaste waarde. */
+  function blendAnalogEnsemble(dayList, anen, passed, wA) {
     if (!anen || !anen.byLead || !Array.isArray(dayList) || !dayList.length) return 0;
-    const wA = passed ? 0.3 : 0.45;
+    const w = Number.isFinite(wA) ? Math.min(0.6, Math.max(0.15, wA)) : (passed ? 0.3 : 0.45);
     const anchorMs = new Date(anen.anchorDate + "T12:00:00Z").getTime();
     let used = 0;
     for (const d of dayList) {
@@ -865,30 +905,30 @@
       const diff = Math.round((new Date(d.date + "T12:00:00Z").getTime() - anchorMs) / 86400000);
       const a = anen.byLead[diff];
       if (!a) continue;
-      d.tmax = Math.round(((1 - wA) * d.tmax + wA * a.p50) * 10) / 10;
-      if (d.tmin != null) d.tmin = Math.round(((1 - wA) * d.tmin + wA * a.n50) * 10) / 10;
+      d.tmax = Math.round(((1 - w) * d.tmax + w * a.p50) * 10) / 10;
+      if (d.tmin != null) d.tmin = Math.round(((1 - w) * d.tmin + w * a.n50) * 10) / 10;
       /* Banden: blend van de huidige halfbreedte met de AnEn-spreiding */
       const curHalf = d.tmaxP10 != null && d.tmaxP90 != null ? Math.max(0.5, (d.tmaxP90 - d.tmaxP10) / 2) : 3.2;
       const anenHalf = Math.max(0.8, (a.p90 - a.p10) / 2);
-      const half = (1 - wA) * curHalf + wA * anenHalf;
+      const half = (1 - w) * curHalf + w * anenHalf;
       d.tmaxP10 = Math.round((d.tmax - half) * 10) / 10;
       d.tmaxP90 = Math.round((d.tmax + half) * 10) / 10;
       if (d.tmin != null) {
         const curHalfMin = d.tminP10 != null && d.tminP90 != null ? Math.max(0.5, (d.tminP90 - d.tminP10) / 2) : 2.8;
         const anenHalfMin = Math.max(0.8, (a.n90 - a.n10) / 2);
-        const halfMin = (1 - wA) * curHalfMin + wA * anenHalfMin;
+        const halfMin = (1 - w) * curHalfMin + w * anenHalfMin;
         d.tminP10 = Math.round((d.tmin - halfMin) * 10) / 10;
         d.tminP90 = Math.round((d.tmin + halfMin) * 10) / 10;
       }
-      if (a.pop != null) d.precipProb = Math.round(Math.min(95, Math.max(5, (1 - wA) * (d.precipProb != null ? d.precipProb : a.pop) + wA * a.pop)));
-      if (a.precip != null && d.precip != null) d.precip = Math.max(0, Math.round(((1 - wA) * d.precip + wA * a.precip) * 10) / 10);
+      if (a.pop != null) d.precipProb = Math.round(Math.min(95, Math.max(5, (1 - w) * (d.precipProb != null ? d.precipProb : a.pop) + w * a.pop)));
+      if (a.precip != null && d.precip != null) d.precip = Math.max(0, Math.round(((1 - w) * d.precip + w * a.precip) * 10) / 10);
       d.anenUsed = true;
       used++;
     }
     return used;
   }
 
-  function startCaeliaBrain({ lat, lon, daily, extended, archive }, onUpdate) {
+  function startCaeliaBrain({ lat, lon, daily, extended, archive, collective }, onUpdate) {
     const my = ++session;
     const say = s => { if (session === my) onUpdate(s); };
     const cancelled = () => session !== my;
@@ -911,6 +951,9 @@
     const valDayCount = Math.max(90, Math.floor(trainDays.length * 0.15));
     const boundaryIdx = trainDays.length - valDayCount;
     const boundaryDate = trainDays[boundaryIdx].date;
+    /* Absolute index van de splitgrens binnen het volledige archief
+       (nodig voor de data-gedreven AnEn-weging op de holdout). */
+    const boundaryAbs = (days.length - trainDays.length) + boundaryIdx;
 
     /* Klimaatnormalen uitsluitend uit de trainingsperiode — de validatie-
        dagen mogen ook niet indirect binnenkomen via de normalisatie. */
@@ -950,9 +993,21 @@
     let warmKind = warm ? "lokaal" : null;
     /* Federatie: geen lokale warm start? Dan de collectieve gewichten van
        andere apparaten in deze klimaatcel — slimmer (meer kennis) én sneller
-       (8 epochs i.p.v. 25). */
-    let collective = null;
-    if (!warm && window.ClimoraFederate) {
+       (8 epochs i.p.v. 25). Voorkeur voor de gewichten die de UI-thread
+       meegaf (Web Worker-route: daar is de snapshot al opgehaald en hoort
+       federate.js thuis); anders rechtstreeks uit de federatie. */
+    if (!warm && collective) {
+      try {
+        if (collective.brainVersion !== BRAIN_VERSION) collective = null; /* oude breinversie: niet vertrouwen */
+        if (collective) {
+          net.W = JSON.parse(JSON.stringify(collective.W));
+          net.B = JSON.parse(JSON.stringify(collective.B));
+          warm = true;
+          warmKind = "collectief (" + (collective.devices || 1) + " apparaten)";
+        }
+      } catch { collective = null; }
+    }
+    if (!warm && !collective && window.ClimoraFederate) {
       try {
         collective = window.ClimoraFederate.warmFor(lat, lon);
         if (collective && collective.brainVersion !== BRAIN_VERSION) collective = null; /* oude breinversie: niet vertrouwen */
@@ -1111,16 +1166,25 @@
         /* AnEn-pijler: échte analogon-banden + neerslagkansen voor dag 17-40,
            zowel bij een geslaagde poort (extra pijler naast het brein) als
            bij een afkeur (betere terugval dan een vlakke klimaatnormaal). */
-        let anenUsed = 0, anenK = 0;
+        let anenUsed = 0, anenK = 0, anenW = null;
         try {
           const anen = analogEnsemble(days, clim, days.length - 1);
           if (anen) {
             anenK = anen.k;
-            anenUsed = blendAnalogEnsemble(refinedAI, anen, gate.passed);
+            anenW = pickAnalogWeight(days, clim, boundaryAbs);
+            anenUsed = blendAnalogEnsemble(refinedAI, anen, gate.passed, anenW);
           }
         } catch { /* AnEn mag nooit breken */ }
-        report.anen = { k: anenK, days: anenUsed };
+        report.anen = { k: anenK, days: anenUsed, wA: anenW };
         report.qualityGate = gate;
+        report.brainVersion = BRAIN_VERSION;
+        /* In de Web Worker bestaat er geen localStorage: de getrainde
+           gewichten gaan mee in het report zodat de UI-thread ze kan
+           bewaren en (bij een geslaagde poort) kan doneren aan het
+           collectieve brein. Op de directe route is dit overbodig. */
+        if (typeof importScripts === "function" && gate.passed) {
+          try { report.weightsPayload = { W: net.W, B: net.B }; } catch { /* negeer */ }
+        }
         say({
           phase: "ready", progress: 1, extended: refinedAI, report,
           message: gate.passed ? null

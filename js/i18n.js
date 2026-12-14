@@ -283,6 +283,8 @@
       sb_term_8_16: "Gemiddelde afwijking dag 8–16",
       sb_collective: "Collectief brein: {n} klimaatcellen · {d} donaties",
       sb_empty: "Nog te weinig geverifieerde dagen — zodra de AI meer meet, staan hier echte cijfers.",
+      sb_wait: "Het brein traint op de achtergrond — holdout-cijfers verschijnen zodra de training klaar is.",
+      sb_anen: "AnEn-pijler (dag 17—40): {k} analogen · {d} dagen verrijkt · weging {w}",
       /* Design 2 (v7) */
       dashboard_kicker: "Jouw dag, jouw weer.",
       dashboard_placeholder: "Het weer bij jou",
@@ -604,6 +606,8 @@
       sb_term_8_16: "Average error, days 8–16",
       sb_collective: "Collective brain: {n} climate cells · {d} donations",
       sb_empty: "Not enough verified days yet — real numbers will appear here as the AI learns.",
+      sb_wait: "The brain is training in the background — holdout numbers will appear once training finishes.",
+      sb_anen: "AnEn pillar (days 17—40): {k} analogues · {d} days enriched · weight {w}",
       /* Design 2 (v7) */
       dashboard_kicker: "Your day, your weather.",
       dashboard_placeholder: "Weather near you",
@@ -910,6 +914,8 @@
       sb_term_8_16: "Mittlerer Fehler, Tag 8–16",
       sb_collective: "Kollektives Gehirn: {n} Klimazellen · {d} Spenden",
       sb_empty: "Noch zu wenige verifizierte Tage — echte Zahlen erscheinen hier, sobald die KI mehr gelernt hat.",
+      sb_wait: "Das Gehirn trainiert im Hintergrund — Holdout-Zahlen erscheinen, sobald das Training fertig ist.",
+      sb_anen: "AnEn-Säule (Tag 17—40): {k} Analoge · {d} Tage angereichert · Gewicht {w}",
       /* Design 2 (v7) */
       dashboard_kicker: "Dein Tag, dein Wetter.",
       dashboard_placeholder: "Das Wetter bei dir",

@@ -377,3 +377,12 @@ footer {
 .mini-nowcast .mn-col i { display: block; width: 100%; border-radius: 3px; background: linear-gradient(180deg, #93c5fd, #3b82f6); }
 .mini-nowcast .mn-col.wet i { background: linear-gradient(180deg, #60a5fa, #1d4ed8); }
 .mini-nowcast .mn-col.now { outline: 1px solid rgba(37, 99, 235, .4); }
+
+/* #hero-live is nu een echte <button>: toetsenbordtoegankelijk (Enter/Space),
+   met de visuele stijl van de oude badge. */
+button.hd-live {
+  font-family: inherit;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
