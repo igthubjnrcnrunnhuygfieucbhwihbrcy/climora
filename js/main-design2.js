@@ -105,6 +105,22 @@
     try { localStorage.setItem("climora_selected_location", JSON.stringify(loc)); } catch { /* quota */ }
     addFav(loc);
     renderFavs();
+    pushRecent(loc);
+  }
+
+  /* Recente zoekopdrachten (max 5, dedup op naam) */
+  function loadRecents() {
+    try {
+      const arr = JSON.parse(localStorage.getItem("climora_recent"));
+      return Array.isArray(arr) ? arr.filter(f => f && Number.isFinite(f.lat) && Number.isFinite(f.lon) && f.name) : [];
+    } catch { return []; }
+  }
+  function pushRecent(loc) {
+    try {
+      const rest = loadRecents().filter(r => r.name !== loc.name || r.country !== (loc.country || ""));
+      rest.unshift({ name: loc.name, lat: loc.lat, lon: loc.lon, country: loc.country || "", countryCode: loc.countryCode || "" });
+      localStorage.setItem("climora_recent", JSON.stringify(rest.slice(0, 5)));
+    } catch { /* quota */ }
   }
 
   /* ── Favorieten ─────────────────────────────────── */
@@ -571,7 +587,7 @@
     $("hero-card").className = "hero-card " + skyClass(heroCode, dayNow);
     const scene = $("hero-scene");
     if (scene) {
-      scene.style.backgroundImage = `url("assets/scenes/${sceneFor(heroCode)}.jpg")`;
+      scene.style.backgroundImage = `url("../assets/scenes/${sceneFor(heroCode)}.jpg")`;
       scene.classList.toggle("scene-night", !dayNow);
     }
 
@@ -631,6 +647,80 @@
     if (code === 3) return "cloudy";
     if (code === 1 || code === 2) return "partly";
     return "clear";
+  }
+
+  /* Huidige weer delen als afbeelding: Web Share (bestand) -> klembord -> download. */
+  async function shareWeather() {
+    const heroTemp = ($("hero-temp").textContent || "").trim();
+    const heroDesc = ($("hero-desc").textContent || "").trim();
+    const place = state.location && state.location.name ? state.location.name : "";
+    if (!heroTemp || !place) return;
+    const night = $("hero-scene").classList.contains("scene-night");
+    const m = ($("hero-card").className || "").match(/sky-([a-z]+)/);
+    const sky = night ? "night" : (m ? m[1] : "cloudy");
+    const pals = {
+      clear: ["#2563eb", "#3b82f6"],
+      cloudy: ["#475569", "#64748b"],
+      rain: ["#1e3a8a", "#1d4ed8"],
+      storm: ["#312e81", "#4c1d95"],
+      night: ["#0b1120", "#1e293b"]
+    };
+    const pal = pals[sky] || pals.cloudy;
+    const W = 1000, H = 520;
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext("2d");
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, pal[0]); bg.addColorStop(1, pal[1]);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const glow = ctx.createRadialGradient(W * .8, H * .25, 10, W * .8, H * .25, 280);
+    glow.addColorStop(0, sky === "clear" && !night ? "rgba(251,191,36,.5)" : "rgba(255,255,255,.16)");
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.font = '600 30px "Plus Jakarta Sans", "Nunito", system-ui';
+    ctx.fillText(place.toUpperCase(), 64, 96);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '800 150px "Plus Jakarta Sans", "Nunito", system-ui';
+    ctx.fillText(heroTemp, 58, 268);
+    ctx.fillStyle = "rgba(255,255,255,.92)";
+    ctx.font = '600 34px "Plus Jakarta Sans", "Nunito", system-ui';
+    ctx.fillText(heroDesc, 64, 340);
+    const now = new Date();
+    const loc = I18N().lang === "en" ? "en-GB" : I18N().lang === "de" ? "de-DE" : "nl-NL";
+    const dateLine = now.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long" });
+    ctx.fillStyle = "rgba(255,255,255,.72)";
+    ctx.font = '500 24px "Plus Jakarta Sans", "Nunito", system-ui';
+    ctx.fillText(dateLine.charAt(0).toUpperCase() + dateLine.slice(1), 64, 398);
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.font = '700 26px "Plus Jakarta Sans", "Nunito", system-ui';
+    ctx.fillText("Climora", W - 168, H - 48);
+    const svg = document.querySelector("#hero-icon svg");
+    if (svg) {
+      try {
+        const xml = new XMLSerializer().serializeToString(svg);
+        const img = new Image();
+        await new Promise(res => { img.onload = res; img.onerror = res; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml); });
+        ctx.drawImage(img, W - 320, 84, 226, 226);
+      } catch { /* icoon is optioneel */ }
+    }
+    const blob = await new Promise(res => cv.toBlob(res, "image/png"));
+    if (!blob) return;
+    const file = new File([blob], "climora-weer.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: "Climora", text: heroDesc }); return; } catch { /* afgebroken -> klembord/download */ }
+    }
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    } catch {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "climora-weer.png";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
   }
 
   function skyClass(code, day) {
@@ -768,7 +858,7 @@
     hourlyCv._lastHourPoints = points;
     /* Geselecteerd uur behouden na her-render (taalwissel, fase 2, thema). */
     const prevSel = hourlyCv._tchart && hourlyCv._tchart.sel;
-    window.ClimoraChart.drawTempChart(hourlyCv, points, { light: !themeIsDark(), sel: prevSel >= 0 ? prevSel : -1 });
+    window.ClimoraChart.drawTempChart(hourlyCv, points, { light: !themeIsDark(), sel: prevSel >= 0 ? prevSel : -1, font: "Plus Jakarta Sans" });
     if (prevSel != null && prevSel >= 0 && prevSel < slots.length) {
       const cells = $("hour-strip").querySelectorAll(".hour-cell");
       if (cells[prevSel]) { cells[prevSel].classList.add("sel"); cells[prevSel].setAttribute("aria-pressed", "true"); }
@@ -910,6 +1000,7 @@
     };
     window.ClimoraChart.drawForecastChart($("forecast-chart"), chartPoints, {
       light: !themeIsDark(), splitIndex: 16, splitLabel: chartText.split,
+      font: "Plus Jakarta Sans",
       clim,
       showClim: !document.getElementById("forecast-legend-clim").classList.contains("legend-off"),
       regimeName,
@@ -1079,6 +1170,8 @@
     $("hourly-chart").setAttribute("aria-label", t("hour_chart_label"));
     $("unit-toggle").setAttribute("aria-label", t("unit_label"));
     $("unit-toggle").title = t("unit_label");
+    const shareBtn = $("share-btn");
+    if (shareBtn) { shareBtn.title = t("share"); shareBtn.setAttribute("aria-label", t("share")); }
     $("lang-select").setAttribute("aria-label", t("language_label"));
     $("btn-open-radar").textContent = t("nav_radar") + " →";
     $("h-overview").textContent = t("overview_title");
@@ -1133,6 +1226,10 @@
     state.page = page;
     document.querySelectorAll(".page").forEach(el => el.classList.add("hidden"));
     show("page-" + page, true);
+    if (page === "days40") {
+      const fcv = $("forecast-chart");
+      if (fcv && fcv._fchart && fcv._fchart.points) window.ClimoraChart.redrawForecast(fcv);
+    }
     document.querySelectorAll(".nav-tab").forEach(b => {
       const active = b.dataset.page === page;
       b.classList.toggle("active", active);
@@ -1209,8 +1306,20 @@
       if (!wasHidden) { closeSearch(); return; }
       show("search-panel", true);
       $("search-btn").setAttribute("aria-expanded", "true");
+      renderRecents();
       $("search-input").focus();
     });
+
+    function renderRecents() {
+      if ($("search-input").value.trim()) return;
+      const recents = loadRecents();
+      if (!recents.length) return;
+      const box = $("search-results");
+      box.innerHTML = `<p class="search-results-head">${escapeHtml(I18N().t("recent_searches"))}</p>` + recents.map(r =>
+        `<button type="button" class="search-result" data-lat="${escapeHtml(r.lat)}" data-lon="${escapeHtml(r.lon)}" data-name="${escapeHtml(r.name)}" data-country="${escapeHtml(r.country || "")}" data-cc="${escapeHtml(r.countryCode || "")}"><span><strong>${escapeHtml(r.name)}</strong></span><span class="muted small">${escapeHtml([r.country].filter(Boolean).join(", "))}</span></button>`
+      ).join("");
+      show("search-results", true);
+    }
 
     $("search-input").addEventListener("input", e => {
       clearTimeout(searchTimer);
@@ -1286,6 +1395,8 @@
       saveLocation({ lat, lon, name: chip.dataset.name, countryCode: chip.dataset.cc });
       loadWeather();
     });
+
+    $("share-btn").addEventListener("click", () => { shareWeather(); });
 
     $("unit-toggle").addEventListener("click", () => {
       const nowF = state.units && state.units.tempUnit === "\u00b0F";
@@ -1366,6 +1477,10 @@
 
     /* Glijdende glaspil onder de actieve nav-tab. */
     window.addEventListener("resize", moveNavPill);
+    window.addEventListener("resize", () => {
+      const fcv = $("forecast-chart");
+      if (fcv && fcv._fchart && fcv._fchart.points) window.ClimoraChart.redrawForecast(fcv);
+    });
     try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => moveNavPill()); } catch { /* oudere browsers */ }
 
     $("error-banner").addEventListener("click", e => {

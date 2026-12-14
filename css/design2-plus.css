@@ -241,6 +241,36 @@ html { scroll-behavior: smooth; }
   .dashboard-kicker { color: #93b4ff; }
 }
 
+/* ---------- Hero-foto: leesbaarheidssluier + levendige kleur ---------- */
+.hero-card > .hero-scene {
+  background-size: cover;
+  background-position: center 30%;
+}
+
+.hero-card > .hero-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, rgba(10, 31, 68, .68) 0%, rgba(13, 42, 92, .42) 55%, rgba(13, 42, 92, .18) 100%);
+}
+
+.hero-card > .hero-scene.scene-night::before {
+  background: linear-gradient(100deg, rgba(2, 6, 23, .74) 0%, rgba(2, 6, 23, .5) 55%, rgba(2, 6, 23, .28) 100%);
+}
+
+.hero-card { color: #fff; }
+.hero-card .hero-desc, .hero-card .hero-feels { color: rgba(255, 255, 255, .88); }
+
+/* ---------- Recente zoekopdrachten ---------- */
+.search-results-head {
+  margin: 4px 10px 6px;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #72849c;
+}
+
 /* ---------- Reduced motion: alles uit ---------- */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

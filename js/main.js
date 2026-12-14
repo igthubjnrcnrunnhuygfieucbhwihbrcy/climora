@@ -1105,6 +1105,10 @@
     state.page = page;
     document.querySelectorAll(".page").forEach(el => el.classList.add("hidden"));
     show("page-" + page, true);
+    if (page === "days40") {
+      const fcv = $("forecast-chart");
+      if (fcv && fcv._fchart && fcv._fchart.points) window.ClimoraChart.redrawForecast(fcv);
+    }
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.page === page));
     moveNavPill();
     if (page === "radar" && state.location) {
@@ -1310,6 +1314,10 @@
 
     /* Glijdende glaspil onder de actieve nav-tab. */
     window.addEventListener("resize", moveNavPill);
+    window.addEventListener("resize", () => {
+      const fcv = $("forecast-chart");
+      if (fcv && fcv._fchart && fcv._fchart.points) window.ClimoraChart.redrawForecast(fcv);
+    });
     try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => moveNavPill()); } catch { /* oudere browsers */ }
 
     $("error-banner").addEventListener("click", e => {

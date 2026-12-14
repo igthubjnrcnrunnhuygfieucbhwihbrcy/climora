@@ -269,6 +269,8 @@
       hours_title_long: "Komende 48 uur in {loc}",
       hours_short_title: "Komende {n} uur",
       hourly_unavailable: "Er is nu geen uurverwachting beschikbaar voor deze plaats.",
+      share: "Weer delen",
+      recent_searches: "Recent gezocht",
       /* Design 2 (v7) */
       dashboard_kicker: "Jouw dag, jouw weer.",
       dashboard_placeholder: "Het weer bij jou",
@@ -576,6 +578,8 @@
       hours_title_long: "Next 48 hours in {loc}",
       hours_short_title: "Next {n} hours",
       hourly_unavailable: "No hourly forecast is available for this place right now.",
+      share: "Share weather",
+      recent_searches: "Recent searches",
       /* Design 2 (v7) */
       dashboard_kicker: "Your day, your weather.",
       dashboard_placeholder: "Weather near you",
@@ -868,6 +872,8 @@
       hours_title_long: "Nächste 48 Stunden in {loc}",
       hours_short_title: "Nächste {n} Stunden",
       hourly_unavailable: "Für diesen Ort ist gerade keine Stunden Vorhersage verfügbar.",
+      share: "Wetter teilen",
+      recent_searches: "Letzte Suchanfragen",
       /* Design 2 (v7) */
       dashboard_kicker: "Dein Tag, dein Wetter.",
       dashboard_placeholder: "Das Wetter bei dir",

@@ -59,6 +59,7 @@
   function renderT(canvas) {
     const st = canvas._tchart;
     const o = st.opts, points = st.points;
+    const FONT = o.font || "Nunito";
     const sel = Number.isFinite(st.sel) ? st.sel : -1;
     const { ctx, width, height } = setupCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
@@ -189,7 +190,7 @@
         }
 
         /* Waarde-labels + stippen op de lijn (inclusief "nu" op de eerste stip). */
-        ctx.font = '800 11px "Nunito", system-ui';
+        ctx.font = `800 11px "${FONT}", system-ui`;
         ctx.textAlign = "center";
         const every = Math.max(1, Math.floor((pts.length - 1) / 6));
         pts.forEach(([px, py, v], k) => {
@@ -225,7 +226,7 @@
 
     /* x-as labels — altijd, ook zonder temperatuurdata. */
     ctx.fillStyle = label;
-    ctx.font = '700 10px "Nunito", system-ui';
+    ctx.font = `700 10px "${FONT}", system-ui`;
     ctx.textAlign = "center";
     const stepX = Math.ceil(points.length / 8);
     for (let i = 0; i < points.length; i += stepX) {
@@ -293,7 +294,7 @@
     st.opts = o;
     if (!canvas._fchartWired) {
       canvas._fchartWired = true;
-      canvas.addEventListener("mousemove", ev => {
+      canvas.addEventListener("pointermove", ev => {
         const s = canvas._fchart;
         if (!s || !s.points) return;
         const r = canvas.getBoundingClientRect();
@@ -335,8 +336,9 @@
     const grid = o.light ? "rgba(74,112,163,.13)" : "rgba(151,177,211,.13)";
     const label = o.light ? "#72849c" : "#9aadc6";
     const high = "#f28a45", low = "#438ce8";
+    const FONT = o.font || "Nunito";
 
-    ctx.font = '10px "Nunito", system-ui';
+    ctx.font = `10px "${FONT}", system-ui`;
     ctx.lineWidth = 1;
     ctx.strokeStyle = grid;
     ctx.setLineDash([2, 6]);
@@ -349,20 +351,27 @@
 
     const split = Number.isFinite(o.splitIndex) ? Math.max(1, Math.min(points.length - 1, o.splitIndex)) : points.length;
 
-    /* Regime-zones (dag 17–40): zachte om-en-om tinting met korte zonelabels. */
+    /* Regime-zones (dag 17–40): één zachte wash met dunne scheidingslijnen en korte zonelabels. */
     if (typeof o.regimeName === "function" && split < points.length) {
-      let s0 = split, zone = 0;
+      const zx0 = x(split - .5);
+      ctx.fillStyle = o.light ? "rgba(120,150,200,.045)" : "rgba(160,190,230,.06)";
+      ctx.fillRect(zx0, padT, width - padR - zx0, ih);
+      let s0 = split;
       for (let i = split + 1; i <= points.length; i++) {
         if (i < points.length && points[i].regime === points[s0].regime) continue;
         const x0 = x(Math.max(0, s0 - .5)), x1 = x(i - .5);
-        ctx.fillStyle = o.light
-          ? (zone % 2 ? "rgba(120,150,200,.05)" : "rgba(120,150,200,.10)")
-          : (zone % 2 ? "rgba(160,190,230,.05)" : "rgba(160,190,230,.11)");
-        ctx.fillRect(x0, padT, x1 - x0, ih);
+        if (i < points.length) {
+          ctx.save();
+          ctx.setLineDash([2, 5]);
+          ctx.strokeStyle = o.light ? "rgba(120,150,200,.25)" : "rgba(160,190,230,.28)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(x1, padT + 4); ctx.lineTo(x1, padT + ih - 4); ctx.stroke();
+          ctx.restore();
+        }
         const key0 = points[s0].regime;
         if (x1 - x0 >= 64 && key0) {
           ctx.fillStyle = label;
-          ctx.font = '700 9px "Nunito", system-ui';
+          ctx.font = `700 9px "${FONT}", system-ui`;
           ctx.textAlign = "center";
           let nm = String(o.regimeName(key0));
           if (ctx.measureText(nm).width > x1 - x0 - 8) {
@@ -371,7 +380,7 @@
           }
           ctx.fillText(nm, (x0 + x1) / 2, padT + 10);
         }
-        zone++; s0 = i;
+        s0 = i;
       }
     }
 
@@ -450,18 +459,22 @@
       ctx.setLineDash([]);
       ctx.fillStyle = label;
       ctx.textAlign = "center";
-      ctx.font = '700 9px "Nunito", system-ui';
+      ctx.font = `700 9px "${FONT}", system-ui`;
       ctx.fillText(o.splitLabel || "Long range", Math.min(width - 48, sx + 48), padT + 22);
       ctx.restore();
     }
 
-    /* Neerslagkans als subbalkjes langs de onderkant. */
+    /* Neerslagkans als ronde gradiëntbalkjes langs de onderkant. */
     const barBase = height - 20;
-    ctx.fillStyle = o.light ? "rgba(76,145,232,.30)" : "rgba(110,165,255,.34)";
     points.forEach((p, i) => {
       if (!Number.isFinite(p.precip) || p.precip <= 0.01) return;
-      const bh = Math.max(2, p.precip * 17);
-      ctx.fillRect(x(i) - 2.2, barBase - bh, 4.4, bh);
+      const bh = Math.max(3, p.precip * 17), bw = 5;
+      const bg = ctx.createLinearGradient(0, barBase - bh, 0, barBase);
+      bg.addColorStop(0, o.light ? "rgba(76,145,232,.78)" : "rgba(130,180,255,.85)");
+      bg.addColorStop(1, o.light ? "rgba(76,145,232,.22)" : "rgba(110,165,255,.28)");
+      ctx.fillStyle = bg;
+      rr(ctx, x(i) - bw / 2, barBase - bh, bw, bh, 2.2);
+      ctx.fill();
     });
 
     /* Hover: markeer de dichtstbijzijnde dag met stippen en een tooltip. */
@@ -482,7 +495,7 @@
       if (Number.isFinite(p.tmax) && Number.isFinite(p.tmin)) lines.push(`${Math.round(p.tmax)}° / ${Math.round(p.tmin)}°`);
       if (Number.isFinite(p.precip) && p.precip > 0.02) lines.push(`${Math.round(p.precip * 100)}%`);
       if (lines.length) {
-        ctx.font = '700 10px "Nunito", system-ui';
+        ctx.font = `700 10px "${FONT}", system-ui`;
         const tw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 14;
         const th = lines.length * 13 + 8;
         let bx = hx + 8;
@@ -500,7 +513,7 @@
 
     /* x-as labels worden door de aanroeper geselecteerd; zo blijven ze leesbaar op mobiel. */
     ctx.fillStyle = label;
-    ctx.font = '10px "Nunito", system-ui';
+    ctx.font = `10px "${FONT}", system-ui`;
     ctx.textAlign = "center";
     points.forEach((p, i) => {
       if (!p.label) return;
