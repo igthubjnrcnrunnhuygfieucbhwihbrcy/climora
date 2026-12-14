@@ -4,7 +4,7 @@
    gepusht). Versie ophogen bij wijzigingen in de shell-bestanden. */
 "use strict";
 
-const CACHE = "climora-shell-v20261208ui15";
+const CACHE = "climora-shell-v20261208ui16";
 
 const SHELL = [
   "./",
