@@ -18,6 +18,15 @@ climora.example.nl, www.climora.example.nl, nl.climora.example.com, en.climora.e
 	rewrite /privacy      /privacy.html
 	rewrite /voorwaarden  /voorwaarden.html
 
+	# Cache: assets met cache-bust-parameters lang cachen; HTML, de service
+	# worker en het collectieve brein altijd opnieuw valideren, zodat updates
+	# (nieuwe ui-/d2-markers) direct doorkomen.
+	@immutable path /assets/* /css/* /js/*
+	header @immutable Cache-Control "public, max-age=2592000, stale-while-revalidate=86400"
+
+	@dynamic path / /index.html /design2/ /design2/index.html /sw.js /data/collective-brain.json
+	header @dynamic Cache-Control "no-cache"
+
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"

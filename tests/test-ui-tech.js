@@ -123,7 +123,7 @@ check("actieve volledige radar ververst locatie en nowcast bij renderAll", () =>
     state: { location: { name: "Gent", lat: 51.05, lon: 3.72 }, page: "radar" },
     $: () => new TestElement(), document: { body: new TestElement() }, show: stub,
     renderWarnings: stub, renderFavs: stub, updateUnitToggle: stub, updateNotifyToggle: stub,
-    renderHome: stub, renderDays40: stub, renderAir: stub, renderStaticTexts: stub,
+    renderHome: stub, renderDays40: stub, renderAir: stub, renderScoreboard: stub, renderStaticTexts: stub,
     renderNowcast: () => calls.push("nowcast"),
     window: { ClimoraRadar: { init: (...args) => calls.push(args) } },
   });

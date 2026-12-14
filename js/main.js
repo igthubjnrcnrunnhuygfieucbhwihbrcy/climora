@@ -412,6 +412,7 @@
         if (ev.phase === "ready") {
           if (Array.isArray(ev.extended) && ev.extended.length) state.extended = ev.extended;
           state.caeliaBrain = ev.report || null;
+          try { renderScoreboard(); } catch { /* scoreboard mag nooit breken */ }
           if (state.page === "days40") { state.quiet = true; document.body.classList.add("no-anim"); renderDays40(); }
         }
       });
@@ -440,6 +441,7 @@
     renderHome();
     renderDays40();
     renderAir();
+    renderScoreboard();
     renderStaticTexts();
     if (state.page === "radar") {
       window.ClimoraRadar.init(loc.lat, loc.lon, "radar-map", 7);
@@ -609,6 +611,13 @@
     /* 24 uur + zon + weekstrip */
     renderHours24();
     renderWeek();
+
+    /* Time-travel preview actief? Dan blijft die staan na een her-render. */
+    if (heroPreview) paintHeroPreview(heroPreview);
+    preloadScenes();
+
+    /* Direct zichtbare 60-min neerslagbalkjes (0 ms, vóór Leaflet) */
+    renderMiniNowcast();
   }
 
   function isDayNow(d0) {
@@ -630,6 +639,74 @@
     if (code === 3) return "cloudy";
     if (code === 1 || code === 2) return "partly";
     return "clear";
+  }
+
+  /* ── Time-travel hero: tik op een uur of dag en de hero toont dat moment.
+     Nog een keer tikken (of op #hero-live) keert terug naar het actuele weer. ── */
+  let heroPreview = null; /* { type: "hour" | "day", idx } */
+
+  function paintHeroPreview(p) {
+    const u = state.units;
+    let slot = null;
+    if (p.type === "hour") {
+      const source = state.hourly.length >= 2 ? state.hourly : state.min15.filter((_, i) => i % 4 === 0);
+      slot = source[p.idx] || null;
+    } else {
+      const d = state.daily[p.idx];
+      if (d) slot = { temp: d.tmax, feelsLike: null, code: d.code, isDay: true, timeLabel: dayName(d.date, p.idx), humidity: null, wind: d.wind, precipProb: d.precipProb };
+    }
+    if (!slot) { resetHeroPreview(); return; }
+    const code = slot.code != null ? slot.code : 3;
+    const isDay = slot.isDay != null ? slot.isDay : true;
+    $("hero-temp").textContent = slot.temp != null ? `${u.temp(slot.temp)}${u.tempUnit}` : "—";
+    $("hero-feels").textContent = slot.feelsLike != null ? I18N().t("feels_temp", { v: `${u.temp(slot.feelsLike)}${u.tempUnit}` }) : "";
+    $("hero-desc").textContent = I18N().weatherLabel(code);
+    $("hero-icon").innerHTML = window.ClimoraIcons.svg(code, isDay);
+    $("hero-card").className = "hero-card " + skyClass(code, isDay);
+    const scene = $("hero-scene");
+    if (scene) {
+      scene.style.backgroundImage = `url("assets/scenes/${sceneFor(code)}.jpg")`;
+      scene.classList.toggle("scene-night", !isDay);
+    }
+    const chips = [];
+    if (slot.precipProb != null) chips.push({ icon: "droplet", text: `${Math.round(slot.precipProb)}%` });
+    if (slot.wind != null) chips.push({ icon: "wind", text: `${u.wind(slot.wind)} ${u.windUnit}` });
+    if (slot.humidity != null) chips.push({ icon: "droplet", text: `${Math.round(slot.humidity)}%` });
+    $("hero-chips").innerHTML = chips.map(c => `<span class="chip">${uiIcon(c.icon)}<span>${escapeHtml(c.text)}</span></span>`).join("");
+    const rar = $("hero-rarity");
+    if (rar) rar.className = "hero-rarity hidden";
+    const live = $("hero-live");
+    if (live) {
+      live.textContent = (slot.timeLabel || "") + " · ↺";
+      live.classList.add("back-live");
+      live.title = I18N().t("back_live_title");
+    }
+  }
+
+  function resetHeroPreview() {
+    const wasActive = !!heroPreview;
+    heroPreview = null;
+    const live = $("hero-live");
+    if (live) { live.classList.remove("back-live"); live.title = ""; live.textContent = "LIVE"; }
+    if (wasActive) renderHome();
+  }
+
+  /* Polder-scènes van de komende uren/dagen van tevoren binnenhalen,
+     zodat de hero-preview zonder laadmoment wisselt. */
+  const preloadedScenes = new Set();
+  function preloadScenes() {
+    try {
+      if (typeof Image === "undefined") return; /* testomgeving: preload overslaan */
+      const codes = state.hourly.slice(0, 24).map(s => s.code)
+        .concat(state.daily.slice(0, 7).map(d => d.code))
+        .filter(c => c != null);
+      const scenes = [...new Set(codes.map(sceneFor))].filter(s => !preloadedScenes.has(s));
+      if (!scenes.length) return;
+      scenes.forEach(s => preloadedScenes.add(s));
+      const load = () => { try { scenes.forEach(s => { const img = new Image(); img.src = `assets/scenes/${s}.jpg`; }); } catch { /* negeer */ } };
+      if (window.requestIdleCallback) { window.requestIdleCallback(load, { timeout: 2500 }); return; }
+      setTimeout(load, 1200);
+    } catch { /* preload mag nooit breken */ }
   }
 
   /* Instant boot: laatste bekende weergave direct uit localStorage tonen
@@ -1104,6 +1181,95 @@
   }
 
 
+
+  /* ── AI-vertrouwen & nauwkeurigheid: wat de AI écht meet (VERBETERPLAN §3) ── */
+  function renderScoreboard() {
+    const card = $("ai-scoreboard-card");
+    const body = $("ai-scoreboard-body");
+    if (!card || !body) return;
+    $("h-scoreboard").textContent = I18N().t("sb_title");
+    $("scoreboard-sub").textContent = I18N().t("sb_sub");
+    let sb = null;
+    try {
+      const loc = state.location;
+      sb = Captain().getScoreboard(loc ? `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}` : null);
+    } catch { sb = null; }
+    const gate = state.caeliaBrain && state.caeliaBrain.qualityGate ? state.caeliaBrain.qualityGate : null;
+
+    /* Kwaliteitspoort-badge (dag 17-40) met Skill Score t.o.v. klimatologie */
+    let badge = "";
+    if (gate && gate.passed) {
+      const skill = gate.baselineC > 0 ? Math.max(0, Math.round((1 - Math.pow(gate.validationC / gate.baselineC, 2)) * 100)) : null;
+      badge = `<span class="sb-badge sb-good">${escapeHtml(I18N().t("sb_gate_on"))}${skill != null ? " · +" + skill + "%" : ""}</span>`;
+    } else if (gate) {
+      badge = `<span class="sb-badge sb-neutral">${escapeHtml(I18N().t("sb_gate_off"))}</span>`;
+    }
+
+    /* Echte MAE per termijn uit geverifieerde waarnemingen */
+    const rows = [];
+    let hasData = false;
+    const terms = [["1-3", "sb_term_1_3"], ["4-7", "sb_term_4_7"], ["8-16", "sb_term_8_16"]];
+    for (const [b, key] of terms) {
+      if (sb && sb.mae[b] != null) {
+        hasData = true;
+        rows.push(`<div class="sb-row"><span>${escapeHtml(I18N().t(key))}</span><strong>± ${escapeHtml(sb.mae[b].toString().replace(".", ","))}°C</strong></div>`);
+      }
+    }
+    /* Brier-score voor de neerslagkans (gemiddeld over de termijnen) */
+    const brs = sb ? terms.map(([b]) => sb.brier[b]).filter(v => v != null) : [];
+    if (brs.length) {
+      hasData = true;
+      const avg = brs.reduce((a, v) => a + v, 0) / brs.length;
+      rows.push(`<div class="sb-row"><span>${escapeHtml(I18N().t("sb_brier"))}</span><strong>${escapeHtml(avg.toFixed(3).replace(".", ","))}</strong></div>`);
+    }
+
+    /* Modelgewichten: wie telt nu het zwaarst mee in de consensus */
+    let weightsHtml = "";
+    if (sb) {
+      const top = Object.entries(sb.weights).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      weightsHtml = `<div class="sb-weights">` + top.map(([id, w]) =>
+        `<div class="sb-wrow"><span class="sb-wname">${escapeHtml((Captain().MODEL_NAMES || {})[id] || id)}</span>` +
+        `<span class="sb-wbar"><i style="width:${Math.round(w * 100)}%"></i></span>` +
+        `<span class="sb-wval">${Math.round(w * 100)}%</span></div>`).join("") + `</div>`;
+    }
+
+    /* Collectief brein: celstatus uit de federatie */
+    let collective = "";
+    try {
+      if (window.ClimoraFederate) {
+        const st = window.ClimoraFederate.stats();
+        collective = `<p class="muted small sb-collective">${escapeHtml(I18N().t("sb_collective", { n: st.cells, d: st.donations }))}</p>`;
+      }
+    } catch { /* federatie mag nooit breken */ }
+
+    if (!hasData && !gate) {
+      body.innerHTML = `<p class="muted small">${escapeHtml(I18N().t("sb_empty"))}</p>` + weightsHtml + collective;
+      return;
+    }
+    const gateInfo = gate
+      ? `<p class="muted small sb-gate-info">${escapeHtml(I18N().t("sb_gate_info", { ai: gate.validationC, base: gate.baselineC }))}</p>`
+      : "";
+    body.innerHTML = badge
+      + (rows.length ? `<div class="sb-rows">${rows.join("")}</div>` : "")
+      + gateInfo + weightsHtml + collective;
+  }
+
+  /* Mini-nowcast: 12 balkjes uit de 15-minutenreeks — direct zichtbaar
+     zodra de pagina staat, ook vóórdat de radar-tegels geladen zijn. */
+  function renderMiniNowcast() {
+    const el = $("mini-nowcast");
+    if (!el) return;
+    const slots = state.min15.slice(0, 12).filter(s => s && s.precip != null);
+    if (slots.length < 4) { el.innerHTML = ""; el.classList.add("hidden"); return; }
+    const max = Math.max(0.6, ...slots.map(s => s.precip));
+    el.classList.remove("hidden");
+    el.innerHTML = slots.map((s, i) => {
+      const h = Math.max(6, Math.round((s.precip / max) * 100));
+      const wet = s.precip > 0.05;
+      return `<span class="mn-col${wet ? " wet" : ""}${i === 0 ? " now" : ""}" title="${escapeHtml(s.timeLabel)} · ${escapeHtml(s.precip.toFixed(1).replace(".", ","))} mm"><i style="height:${h}%"></i></span>`;
+    }).join("");
+  }
+
   /* ── Statische teksten ─────────────────────────────── */
   function renderStaticTexts() {
     const loc = state.location;
@@ -1188,6 +1354,9 @@
     $("btn-open-radar").addEventListener("click", () => switchPage("radar"));
     /* Tik op de mini-radar opent de volledige radar (Buienradar-patroon). */
     $("radar-mini").addEventListener("click", () => switchPage("radar"));
+    /* Time-travel-hero: klik op #hero-live keert terug naar het actuele weer. */
+    const heroLive = $("hero-live");
+    if (heroLive) heroLive.addEventListener("click", resetHeroPreview);
     /* Uurverwachting uitschuiven naar 48 uur */
     $("hours-more").addEventListener("click", () => {
       state.hoursExpanded = !state.hoursExpanded;
@@ -1196,9 +1365,21 @@
     $("week-strip").addEventListener("click", e => {
       const cell = e.target.closest(".week-cell");
       if (!cell) return;
-      switchPage("days40");
-      const row = [...$("daily-rows").children].find(r => r.dataset.date === cell.dataset.date);
-      if (row) { row.focus({ preventScroll: true }); row.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); row.click(); }
+      const idx = parseInt(cell.dataset.idx, 10);
+      const already = heroPreview && heroPreview.type === "day" && heroPreview.idx === idx;
+      if (already) {
+        /* Nog een keer tikken op dezelfde dag: naar de 40-daagse detailpagina. */
+        resetHeroPreview();
+        switchPage("days40");
+        const row = [...$("daily-rows").children].find(r => r.dataset.date === cell.dataset.date);
+        if (row) { row.focus({ preventScroll: true }); row.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); row.click(); }
+        return;
+      }
+      /* Time-travel: de hero toont nu deze dag. */
+      heroPreview = { type: "day", idx };
+      paintHeroPreview(heroPreview);
+      $("week-strip").querySelectorAll(".week-cell.selected").forEach(c => c.classList.remove("selected"));
+      cell.classList.add("selected");
     });
 
     let searchTimer = null;
@@ -1338,8 +1519,8 @@
       if (state.daily.length || state.extended.length) renderDays40();
     });
 
-    /* Tik op een uurblok: markeer dat uur in de 24-uurs grafiek (nog een keer
-       tikken haalt de markering weer weg). */
+    /* Tik op een uurblok: markeer dat uur in de 24-uurs grafiek én toon dat
+       moment in de hero (nog een keer tikken haalt alles weer weg). */
     const hourStrip = $("hour-strip");
     if (hourStrip) hourStrip.addEventListener("click", e => {
       const cell = e.target.closest(".hour-cell");
@@ -1351,11 +1532,15 @@
       hourStrip.querySelectorAll(".hour-cell.sel").forEach(c => { c.classList.remove("sel"); c.setAttribute("aria-pressed", "false"); });
       if (already) {
         window.ClimoraChart.drawTempChart(cv, cv._lastHourPoints, { light: !themeIsDark(), sel: -1 });
+        resetHeroPreview();
         return;
       }
       cell.classList.add("sel");
       cell.setAttribute("aria-pressed", "true");
       window.ClimoraChart.drawTempChart(cv, cv._lastHourPoints, { light: !themeIsDark(), sel: idx });
+      /* Time-travel: de hero toont nu dit uur. */
+      heroPreview = { type: "hour", idx };
+      paintHeroPreview(heroPreview);
     });
 
     /* Tik op een dag in de 40-daagse lijst: markeer die dag in de meteogram. */

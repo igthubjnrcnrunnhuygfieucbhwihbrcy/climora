@@ -290,3 +290,34 @@ html { scroll-behavior: smooth; }
   .card:hover,
   .hero-card:hover { transform: none; }
 }
+
+/* ---------- Time-travel hero: uur/dag-preview in de hero ---------- */
+.hero-card > .hero-scene { transition: opacity .45s ease, filter .4s ease; }
+.hd-live.back-live { cursor: pointer; transition: background .18s ease; }
+.hd-live.back-live:hover { background: rgba(255, 255, 255, 0.26); }
+.week-card .week-cell.selected { border-color: var(--accent) !important; background: var(--accent-soft) !important; box-shadow: inset 0 0 0 1px var(--accent); transform: translateY(-2px); }
+
+/* ---------- AI-vertrouwen & nauwkeurigheid (scoreboard) ---------- */
+.sb-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; }
+.sb-good { background: #e3f5ea; color: #178a4c; }
+.sb-neutral { background: #eef1f6; color: #5d6e85; }
+.sb-rows { margin: 10px 0 4px; }
+.sb-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed rgba(93, 110, 133, .22); font-size: .85rem; }
+.sb-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-gate-info { margin: 8px 0 0; }
+.sb-weights { margin-top: 12px; }
+.sb-wrow { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: .78rem; }
+.sb-wname { width: 9.5em; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sb-wbar { flex: 1; height: 6px; border-radius: 99px; background: rgba(93, 110, 133, .16); overflow: hidden; }
+.sb-wbar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2, var(--accent))); }
+.sb-wval { width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.sb-collective { margin: 10px 0 0; }
+body.dark .sb-good { background: rgba(22, 163, 74, .2); color: #7bd8a0; }
+body.dark .sb-neutral { background: rgba(148, 163, 184, .16); color: #aebccd; }
+
+/* ---------- Mini-nowcast: 60-min neerslagstrook boven de mini-radar ---------- */
+.mini-nowcast { display: flex; align-items: flex-end; gap: 3px; height: 34px; margin: 0 0 10px; }
+.mini-nowcast .mn-col { flex: 1; display: flex; align-items: flex-end; height: 100%; border-radius: 4px; background: rgba(96, 165, 250, .1); overflow: hidden; }
+.mini-nowcast .mn-col i { display: block; width: 100%; border-radius: 4px; background: linear-gradient(180deg, #93c5fd, #3b82f6); }
+.mini-nowcast .mn-col.wet i { background: linear-gradient(180deg, #60a5fa, #1d4ed8); }
+.mini-nowcast .mn-col.now { outline: 1px solid rgba(37, 99, 235, .4); }

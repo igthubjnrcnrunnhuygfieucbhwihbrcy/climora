@@ -34,6 +34,7 @@
     const track = load(KEY_TRACK, {});
     const today = todayStr();
     let stored = 0;
+    const byDate = {}; /* consensus-spreiding + neerslagkans per datum (voor banden) */
     for (const m of models) {
       if (!m || !m.daily) continue;
       const d = m.daily;
@@ -49,11 +50,53 @@
           if (!track[id]) { stored++; }
           track[id] = { locKey, date, model: m.modelId, v, value: val, lead, verified: false, ts: Date.now() };
         }
+        const g = byDate[date] || (byDate[date] = { tmax: [], tmin: [], pop: [] });
+        if (d.temperature_2m_max[i] != null) g.tmax.push(d.temperature_2m_max[i]);
+        if (d.temperature_2m_min[i] != null) g.tmin.push(d.temperature_2m_min[i]);
+        if (d.precipitation_probability_max && d.precipitation_probability_max[i] != null) g.pop.push(d.precipitation_probability_max[i]);
       }
     }
     pruneTrack(track);
     save(KEY_TRACK, track);
+    /* Model-spreiding als voorspelde band vastleggen (conformale kalibratie). */
+    try { recordBands(locKey, byDate); } catch { /* banden mogen nooit breken */ }
     return stored;
+  }
+
+  /* Voorspelde banden: gemiddelde modelspreiding ± kalibratieschaal.
+     Voor elke dag wordt de spreiding over de modellen bewaard, geschaald met
+     een per-termijn bijgestelde factor. Bij verificatie wordt bijgehouden hoe
+     vaak de werkelijke temperatuur binnen die band viel (doel: ~80%). */
+  const KEY_SCALE = "climora_bandscale";
+
+  function recordBands(locKey, byDate) {
+    if (!byDate || !Object.keys(byDate).length) return;
+    const scale = load(KEY_SCALE, {});
+    const store = load(`climora_locbands_${locKey}`, {});
+    const today = todayStr();
+    for (const date of Object.keys(byDate)) {
+      const g = byDate[date];
+      const vals = g.tmax.filter(v => v != null);
+      if (vals.length < 2) continue;
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
+      const lead = Math.round((new Date(date) - new Date(today)) / 86400000);
+      const bucket = lead <= 3 ? "1-3" : lead <= 7 ? "4-7" : "8-16";
+      const s = (scale[bucket] && scale[bucket].s) || 1;
+      const half = 1.2816 * Math.max(0.4, sd) * s;
+      const pops = g.pop.filter(v => v != null);
+      store[date] = {
+        lead, bucket,
+        tmax: Math.round(mean * 10) / 10,
+        lo: Math.round((mean - half) * 10) / 10,
+        hi: Math.round((mean + half) * 10) / 10,
+        pop: pops.length ? Math.round(pops.reduce((a, b) => a + b, 0) / pops.length) : null,
+        ts: Date.now(),
+      };
+    }
+    const cutoff = Date.now() - 30 * 86400000;
+    for (const d of Object.keys(store)) if (store[d].ts < cutoff) delete store[d];
+    save(`climora_locbands_${locKey}`, store);
   }
 
   function pruneTrack(track) {
@@ -126,6 +169,9 @@
     }
 
     const memory = load(KEY_MEMORY, {});
+    const bands = load(`climora_locbands_${locKey}`, {});
+    const scale = load(KEY_SCALE, {});
+    const seenDates = new Set();
     let verified = 0;
     for (const id of Object.keys(pending)) {
       const e = pending[id];
@@ -141,10 +187,32 @@
       const memKey = `${e.model}|${e.v}|${bucket}`;
       const m = memory[memKey] || { n: 0, sumErr: 0, sumSq: 0 };
       m.n += 1; m.sumErr += err; m.sumSq += err * err;
+      m.sumAbs = (m.sumAbs || 0) + Math.abs(err); /* voor echte MAE per termijn */
       memory[memKey] = m;
+
+      /* Conformale bandkalibratie + Brier: één keer per datum (consensus). */
+      if (!seenDates.has(e.date)) {
+        seenDates.add(e.date);
+        const b = bands[e.date];
+        if (b && a.tmax != null) {
+          const sk = scale[b.bucket] || { s: 1, n: 0, in: 0 };
+          const inside = a.tmax >= b.lo && a.tmax <= b.hi ? 1 : 0;
+          sk.s = Math.min(2.2, Math.max(0.75, sk.s + 0.04 * (0.8 - inside)));
+          sk.n = (sk.n || 0) + 1;
+          sk.in = (sk.in || 0) + inside;
+          scale[b.bucket] = sk;
+        }
+        if (b && b.pop != null && a.precip != null) {
+          const bk = memory[`brier|${b.bucket}`] || { n: 0, sumSq: 0 };
+          bk.n += 1;
+          bk.sumSq += Math.pow((b.pop / 100) - (a.precip >= 0.3 ? 1 : 0), 2);
+          memory[`brier|${b.bucket}`] = bk;
+        }
+      }
     }
     save(KEY_TRACK, track);
     save(KEY_MEMORY, memory);
+    save(KEY_SCALE, scale);
     /* Device AI trainen zodra er genoeg geverifieerde samples zijn */
     if (verified > 0) {
       try { setTimeout(() => { try { trainDeviceAI(locKey); } catch { /* negeer */ } }, 500); } catch { /* negeer */ }
@@ -238,6 +306,41 @@
     let n = 0;
     for (const k of Object.keys(memory)) n += memory[k].n;
     return { samples: n, models: Object.keys(memory).length };
+  }
+
+  /* Scoreboard: wat de AI écht meet. Echte MAE per termijn (dag 1-3 / 4-7 /
+     8-16), Brier-score voor de neerslagkans, band-dekking (conformaal,
+     doel ~80%) en de actuele modelgewichten — alles uit geverifieerde
+     waarnemingen, geen aannames. */
+  function getScoreboard(locKey) {
+    const memory = load(KEY_MEMORY, {});
+    const buckets = ["1-3", "4-7", "8-16"];
+    const agg = {};
+    for (const b of buckets) agg[b] = { n: 0, sumAbs: 0 };
+    for (const k of Object.keys(memory)) {
+      const parts = k.split("|");
+      if (parts.length !== 3) continue;
+      const bucket = parts[2];
+      const v = parts[1];
+      if (!agg[bucket] || (v !== "tmax" && v !== "tmin")) continue;
+      const m = memory[k];
+      if (!m || !m.n) continue;
+      agg[bucket].n += m.n;
+      agg[bucket].sumAbs += m.sumAbs != null
+        ? m.sumAbs
+        : Math.sqrt(Math.max(0, m.sumSq / m.n - Math.pow(m.sumErr / m.n, 2))) * m.n; /* oud profiel: RMSE als benadering */
+    }
+    const scaleAll = load(KEY_SCALE, {});
+    const mae = {}, brier = {}, coverage = {};
+    for (const b of buckets) {
+      mae[b] = agg[b].n >= 5 ? Math.round((agg[b].sumAbs / agg[b].n) * 100) / 100 : null;
+      const br = memory[`brier|${b}`];
+      brier[b] = br && br.n >= 5 ? Math.round((br.sumSq / br.n) * 1000) / 1000 : null;
+      const sc = scaleAll[b];
+      coverage[b] = sc && sc.n >= 5 ? Math.round((sc.in / sc.n) * 100) : null;
+    }
+    const weights = locKey ? computeWeights(locKey).weights : Object.assign({}, DEFAULT_WEIGHTS);
+    return { mae, brier, coverage, weights, samples: getStats().samples };
   }
 
 
@@ -378,5 +481,6 @@
     recordPredictions, verifyAndLearn, getBias, hasLearning,
     computeWeights, getInsights, getStats, MODEL_NAMES, DEFAULT_WEIGHTS,
     getQ, trainDeviceAI, addDeviceSample, applyDeviceAI, getDeviceInfo,
+    getScoreboard,
   };
 })();

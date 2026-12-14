@@ -770,6 +770,124 @@
    *   { phase:"ready", extended, report }
    *   { phase:"unavailable", message }
    */
+  /* ═══ AnEn-pijler: multivariabel Analog Ensemble op het ERA5-archief ═══
+     Zoekt de K beste synoptische analogen van de huidige situatie (±21
+     kalenderdagen) op z-scores voor temperatuur, luchtdruk, 48-uurs
+     druktendens en het 7-daagse verloop, en leest hun verdere verloop af:
+     échte P10/P50/P90-banden en neerslagkansen voor dag 17-40. Een retrieve
+     op echte metingen — geen geleerde correctie — dus bruikbaar óók als de
+     kwaliteitspoort het brein afkeurt. Puur additief: v11 blijft leidend. */
+  function analogEnsemble(days, clim, anchorIdx, k) {
+    const K = k || 25;
+    const anchor = days[anchorIdx];
+    if (!anchor || anchor.tmax == null || anchor.tmin == null) return null;
+    const feat = i => {
+      const d = days[i];
+      if (!d || d.tmax == null || d.tmin == null) return null;
+      let z7 = 0, n7 = 0, wet7 = 0, w7n = 0;
+      for (let b = 0; b < 7 && i - b >= 0; b++) {
+        const db = days[i - b];
+        if (db.tmax == null) continue;
+        z7 += clim.z(db.date, "tmax", db.tmax); n7++;
+        if (db.precip != null) { wet7 += db.precip >= 0.3 ? 1 : 0; w7n++; }
+      }
+      const dP = i >= 2 && days[i - 2].pressure != null && d.pressure != null ? d.pressure - days[i - 2].pressure : 0;
+      return {
+        zT: clim.z(d.date, "tmax", d.tmax),
+        zTn: clim.z(d.date, "tmin", d.tmin),
+        zP: d.pressure != null ? clim.z(d.date, "pressure", d.pressure) : 0,
+        dP,
+        wet: w7n ? wet7 / w7n : 0.3,
+        z7: n7 ? z7 / n7 : 0,
+        doy: dayOfYear(d.date),
+      };
+    };
+    const a = feat(anchorIdx);
+    if (!a) return null;
+    const cands = [];
+    for (let i = 14; i + 40 < days.length; i++) {
+      if (Math.abs(i - anchorIdx) < 90) continue; /* niet mezelf matchen */
+      const f = feat(i);
+      if (!f) continue;
+      let dd = Math.abs(f.doy - a.doy);
+      if (dd > 182) dd = 365 - dd;
+      if (dd > 21) continue;
+      const dist = 1.2 * (f.zT - a.zT) ** 2 + 1.0 * (f.zTn - a.zTn) ** 2 +
+        1.6 * (f.zP - a.zP) ** 2 + 0.9 * Math.pow((f.dP - a.dP) / 8, 2) +
+        1.4 * (f.z7 - a.z7) ** 2 + 0.6 * (f.wet - a.wet) ** 2;
+      cands.push({ i, dist });
+    }
+    cands.sort((x, y) => x.dist - y.dist);
+    const top = cands.slice(0, K);
+    if (top.length < 8) return null;
+    const w = top.map(c => 1 / (0.25 + c.dist));
+    const wSum = w.reduce((s, v) => s + v, 0) || 1;
+    /* Het verloop van de analogen dag voor dag aflezen, gewogen per analoog */
+    const byLead = {};
+    for (let lead = 17; lead <= 40; lead++) {
+      const tmaxs = [], tmins = [];
+      let wetW = 0, precW = 0, precN = 0;
+      for (let j = 0; j < top.length; j++) {
+        const t = days[top[j].i + lead];
+        if (!t || t.tmax == null) continue;
+        tmaxs.push(t.tmax);
+        if (t.tmin != null) tmins.push(t.tmin);
+        const wn = w[j] / wSum;
+        if (t.precip != null) { precW += wn * t.precip; precN++; if (t.precip >= 0.3) wetW += wn; }
+      }
+      if (tmaxs.length < 5) continue;
+      byLead[lead] = {
+        p10: Math.round(quantile(tmaxs, 0.1) * 10) / 10,
+        p50: Math.round(quantile(tmaxs, 0.5) * 10) / 10,
+        p90: Math.round(quantile(tmaxs, 0.9) * 10) / 10,
+        n10: Math.round(quantile(tmins, 0.1) * 10) / 10,
+        n50: Math.round(quantile(tmins, 0.5) * 10) / 10,
+        n90: Math.round(quantile(tmins, 0.9) * 10) / 10,
+        pop: Math.round(wetW * 100),
+        precip: precN ? Math.round(precW * 10) / 10 : null,
+      };
+    }
+    return { anchorDate: anchor.date, byLead, k: top.length };
+  }
+
+  /* AnEn-blend voor dag 17-40. Bij een geslaagde poort is het brein leidend
+     (70/30); bij een afkeur draagt het AnEn zwaarder bij (55/45), zodat de
+     banden en neerslagkansen realistisch blijven i.p.v. een vlakke
+     klimaatnormaal. Werkt op datum-afstand vanaf het anker, dus robuust
+     tegen een archief dat een dag eerder eindigt. */
+  function blendAnalogEnsemble(dayList, anen, passed) {
+    if (!anen || !anen.byLead || !Array.isArray(dayList) || !dayList.length) return 0;
+    const wA = passed ? 0.3 : 0.45;
+    const anchorMs = new Date(anen.anchorDate + "T12:00:00Z").getTime();
+    let used = 0;
+    for (const d of dayList) {
+      if (!d || d.date == null || d.tmax == null) continue;
+      const diff = Math.round((new Date(d.date + "T12:00:00Z").getTime() - anchorMs) / 86400000);
+      const a = anen.byLead[diff];
+      if (!a) continue;
+      d.tmax = Math.round(((1 - wA) * d.tmax + wA * a.p50) * 10) / 10;
+      if (d.tmin != null) d.tmin = Math.round(((1 - wA) * d.tmin + wA * a.n50) * 10) / 10;
+      /* Banden: blend van de huidige halfbreedte met de AnEn-spreiding */
+      const curHalf = d.tmaxP10 != null && d.tmaxP90 != null ? Math.max(0.5, (d.tmaxP90 - d.tmaxP10) / 2) : 3.2;
+      const anenHalf = Math.max(0.8, (a.p90 - a.p10) / 2);
+      const half = (1 - wA) * curHalf + wA * anenHalf;
+      d.tmaxP10 = Math.round((d.tmax - half) * 10) / 10;
+      d.tmaxP90 = Math.round((d.tmax + half) * 10) / 10;
+      if (d.tmin != null) {
+        const curHalfMin = d.tminP10 != null && d.tminP90 != null ? Math.max(0.5, (d.tminP90 - d.tminP10) / 2) : 2.8;
+        const anenHalfMin = Math.max(0.8, (a.n90 - a.n10) / 2);
+        const halfMin = (1 - wA) * curHalfMin + wA * anenHalfMin;
+        d.tminP10 = Math.round((d.tmin - halfMin) * 10) / 10;
+        d.tminP90 = Math.round((d.tmin + halfMin) * 10) / 10;
+      }
+      if (a.pop != null) d.precipProb = Math.round(Math.min(95, Math.max(5, (1 - wA) * (d.precipProb != null ? d.precipProb : a.pop) + wA * a.pop)));
+      if (a.precip != null && d.precip != null) d.precip = Math.max(0, Math.round(((1 - wA) * d.precip + wA * a.precip) * 10) / 10);
+      d.anenUsed = true;
+      used++;
+    }
+    return used;
+  }
+
   function startCaeliaBrain({ lat, lon, daily, extended, archive }, onUpdate) {
     const my = ++session;
     const say = s => { if (session === my) onUpdate(s); };
@@ -800,13 +918,29 @@
 
     const H_MAX = HORIZONS[HORIZONS.length - 1];
     const allPatterns = buildTrainingSet(trainDays.slice(0, boundaryIdx + H_MAX), clim);
+    /* PURGE-GAP rond de splitgrens: trainingsdoelen in de laatste
+       (H_MAX + 14) dagen vóór de grens worden weggefilterd. Trainings- en
+       validatiedoelen overlappen al nooit, maar de feature-vensters (14
+       meetdagen terugblik) van validatie-ankers nabij de grens zouden
+       anders dagen zien die als trainingsdoel hebben gediend — dat maakt
+       de Skill Score iets te rooskleurig. De gap sluit dat volledig uit;
+       patronen binnen de gap zelf worden genegeerd. */
+    const purgeIdx = Math.max(0, boundaryIdx - (H_MAX + 14));
+    const purgeDate = trainDays[purgeIdx] ? trainDays[purgeIdx].date : "";
     const ds = { inputs: [], outputs: [] };
     const valDs = { inputs: [], outputs: [] };
     for (let p = 0; p < allPatterns.inputs.length; p++) {
       if (allPatterns.anchors[p] >= boundaryDate) continue; /* anker in holdout: weg */
-      const bucket = allPatterns.targets[p] >= boundaryDate ? valDs : ds;
-      bucket.inputs.push(allPatterns.inputs[p]);
-      bucket.outputs.push(allPatterns.outputs[p]);
+      const target = allPatterns.targets[p];
+      if (target >= boundaryDate) {
+        valDs.inputs.push(allPatterns.inputs[p]);
+        valDs.outputs.push(allPatterns.outputs[p]);
+      } else if (target >= purgeDate) {
+        continue; /* in de purge-gap: weg (anti-lekkage) */
+      } else {
+        ds.inputs.push(allPatterns.inputs[p]);
+        ds.outputs.push(allPatterns.outputs[p]);
+      }
     }
     if (ds.inputs.length < 300 || valDs.inputs.length < 60) return say({ phase: "unavailable" });
 
@@ -974,6 +1108,18 @@
         const refinedAI = gate.passed
           ? physics.refined.filter(d => d.source === "caelia")
           : extended.filter(d => d && d.date && d.tmax != null);
+        /* AnEn-pijler: échte analogon-banden + neerslagkansen voor dag 17-40,
+           zowel bij een geslaagde poort (extra pijler naast het brein) als
+           bij een afkeur (betere terugval dan een vlakke klimaatnormaal). */
+        let anenUsed = 0, anenK = 0;
+        try {
+          const anen = analogEnsemble(days, clim, days.length - 1);
+          if (anen) {
+            anenK = anen.k;
+            anenUsed = blendAnalogEnsemble(refinedAI, anen, gate.passed);
+          }
+        } catch { /* AnEn mag nooit breken */ }
+        report.anen = { k: anenK, days: anenUsed };
         report.qualityGate = gate;
         say({
           phase: "ready", progress: 1, extended: refinedAI, report,
