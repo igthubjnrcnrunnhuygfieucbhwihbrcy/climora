@@ -1280,6 +1280,27 @@
       rows.push(`<div class="sb-row"><span>${escapeHtml(I18N().t("sb_brier"))}</span><strong>${escapeHtml(avg.toFixed(3).replace(".", ","))}</strong></div>`);
     }
 
+    /* Bewijs-stap (VERBETERPLAN): MAE van modelo-consensus vs. AI-gecorrigeerd
+       vs. klimaatnormaal per lead-bucket — pas zichtbaar vanaf 5 geverifieerde
+       dagen per bucket. De AI moet dit cijfer aan zichzelf laten zien. */
+    let accHtml = "";
+    try {
+      if (Captain().getAccuracyCompare && state.location) {
+        const lkAcc = `${state.location.lat.toFixed(2)},${state.location.lon.toFixed(2)}`;
+        const prof = state.caeliaProfile;
+        const climFn = prof ? doy => { const p = prof[doy]; return p && p.tmaxMean != null ? p.tmaxMean : null; } : null;
+        const acc = Captain().getAccuracyCompare(lkAcc, climFn);
+        const fmt = v => v.toFixed(2).replace(".", ",");
+        const accRows = Object.entries(acc).map(([b, r]) => {
+          const vals = r.maeClim != null
+            ? I18N().t("sb_acc_vals", { cons: fmt(r.maeCons), ai: fmt(r.maeAi), clim: fmt(r.maeClim) })
+            : I18N().t("sb_acc_vals_noclim", { cons: fmt(r.maeCons), ai: fmt(r.maeAi) });
+          return `<div class="sb-row"><span>${escapeHtml(I18N().t("sb_acc_term", { b, n: r.n }))}</span><strong>${escapeHtml(vals)}</strong></div>`;
+        }).join("");
+        if (accRows) accHtml = `<p class="muted small" style="margin:8px 0 2px">${escapeHtml(I18N().t("sb_acc_title"))}</p><div class="sb-rows">${accRows}</div>`;
+      }
+    } catch { /* bewijs-meting mag nooit de scoreboard breken */ }
+
     /* Explainable AI: modelconsensus & topmodel samenvatting — leg uit
        waarom de consensus is wat die is (topmodel, spreiding, uitschieter,
        device AI), i.p.v. alleen cijfers tonen. */
@@ -1341,7 +1362,7 @@
       : "";
     body.innerHTML = badge + explainHtml + anenRow
       + (rows.length ? `<div class="sb-rows">${rows.join("")}</div>` : "")
-      + gateInfo + weightsHtml + collective;
+      + accHtml + gateInfo + weightsHtml + collective;
   }
 
   /* Mini-nowcast: 12 balkjes uit de 15-minutenreeks — direct zichtbaar

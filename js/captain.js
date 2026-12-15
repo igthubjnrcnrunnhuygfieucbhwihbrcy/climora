@@ -185,9 +185,14 @@
 
       const bucket = e.lead <= 3 ? "1-3" : e.lead <= 7 ? "4-7" : "8-16";
       const memKey = `${e.model}|${e.v}|${bucket}`;
-      const m = memory[memKey] || { n: 0, sumErr: 0, sumSq: 0 };
+      const m = memory[memKey] || { n: 0, sumErr: 0, sumSq: 0, emaAbs: null, emaErr: null };
       m.n += 1; m.sumErr += err; m.sumSq += err * err;
       m.sumAbs = (m.sumAbs || 0) + Math.abs(err); /* voor echte MAE per termijn */
+      /* EMA van |fout| en fout: laat de gewichten sneller reageren op
+         recente prestaties dan de totale sommen alleen. */
+      const alpha = 0.2;
+      m.emaAbs = m.emaAbs == null ? Math.abs(err) : m.emaAbs * (1 - alpha) + Math.abs(err) * alpha;
+      m.emaErr = m.emaErr == null ? err : m.emaErr * (1 - alpha) + err * alpha;
       memory[memKey] = m;
 
       /* Conformale bandkalibratie + Brier: één keer per datum (consensus). */
@@ -209,6 +214,9 @@
           memory[`brier|${b.bucket}`] = bk;
         }
       }
+        /* Bewijs-meting: bewaar consensus- en AI-gecorrigeerde tmax-
+           voorspelling naast de waarneming (voedt getAccuracyCompare). */
+        try { recordAccuracyRow(locKey, e.date, e.lead, a.tmax, pending); } catch { /* meting mag nooit breken */ }
     }
     save(KEY_TRACK, track);
     save(KEY_MEMORY, memory);
@@ -310,6 +318,82 @@
     }
     out.sort((a, b) => b.n - a.n);
     return out.slice(0, 8);
+  }
+
+  /* ── 4b. Bewijs-meting: consensus vs. AI-gecorrigeerd per termijn ──
+   Bij het verifiëren wordt per datum de gewogen modelconsensus én dezelfde
+   consensus ná bias-correctie (wat de app in de praktijk toont) bewaard
+   naast de waarneming. getAccuracyCompare rekent dat om naar MAE per
+   lead-bucket, inclusief de klimaatbaseline als die wordt meegegeven. */
+  function doyOf(dateStr) {
+    const d = new Date(dateStr + "T12:00:00");
+    return Math.min(365, Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000));
+  }
+
+  function recordAccuracyRow(locKey, date, lead, actualTmax, pending) {
+    if (actualTmax == null) return;
+    const rows = [];
+    for (const id of Object.keys(pending)) {
+      const q = pending[id];
+      if (q.date !== date || q.v !== "tmax" || q.value == null) continue;
+      rows.push({ model: q.model, value: q.value });
+    }
+    if (rows.length < 2) return;
+    const w = computeWeights(locKey, lead).weights;
+    const wmeanOf = arr => {
+      let sum = 0, tw = 0;
+      for (const r of arr) { const wi = w[r.model] || 0.05; sum += r.x * wi; tw += wi; }
+      return tw ? sum / tw : null;
+    };
+    const cons = wmeanOf(rows.map(r => ({ model: r.model, x: r.value })));
+    const ai = wmeanOf(rows.map(r => ({ model: r.model, x: r.value - getBias(r.model, lead, "tmax") })));
+    if (cons == null || ai == null) return;
+    const bucket = lead <= 3 ? "1-3" : lead <= 7 ? "4-7" : "8-16";
+    const key = `climora_acc_${locKey}`;
+    const acc = load(key, {});
+    acc[date] = {
+      date, lead, bucket,
+      a: Math.round(actualTmax * 10) / 10,
+      cons: Math.round(cons * 10) / 10,
+      ai: Math.round(ai * 10) / 10,
+      n: rows.length, ts: Date.now(),
+    };
+    /* max ~200 dagen bewaren (ruim genoeg voor 3 buckets × 5+) */
+    const keys = Object.keys(acc).sort();
+    while (keys.length > 200) delete acc[keys.shift()];
+    save(key, acc);
+  }
+
+  /** MAE per lead-bucket: modelo-consensus vs. AI-gecorrigeerd vs. klimaat.
+   *  climTmax(doy) → klimaatnormaal tmax (optioneel, uit het CAELIA-profiel).
+   *  Een bucket verschijnt pas vanaf 5 geverifieerde dagen. */
+  function getAccuracyCompare(locKey, climTmax) {
+    const acc = load(`climora_acc_${locKey}`, {});
+    const buckets = ["1-3", "4-7", "8-16"];
+    const agg = {};
+    for (const b of buckets) agg[b] = { n: 0, sCons: 0, sAi: 0, sClim: 0, nClim: 0 };
+    for (const k of Object.keys(acc)) {
+      const r = acc[k];
+      if (!r || !agg[r.bucket]) continue;
+      const o = agg[r.bucket];
+      o.n += 1;
+      o.sCons += Math.abs(r.cons - r.a);
+      o.sAi += Math.abs(r.ai - r.a);
+      const cl = climTmax ? climTmax(doyOf(r.date)) : null;
+      if (cl != null) { o.sClim += Math.abs(cl - r.a); o.nClim += 1; }
+    }
+    const res = {};
+    for (const b of buckets) {
+      const o = agg[b];
+      if (o.n < 5) continue;
+      res[b] = {
+        n: o.n,
+        maeCons: Math.round((o.sCons / o.n) * 100) / 100,
+        maeAi: Math.round((o.sAi / o.n) * 100) / 100,
+        maeClim: o.nClim >= 5 ? Math.round((o.sClim / o.nClim) * 100) / 100 : null,
+      };
+    }
+    return res;
   }
 
   function getStats() {
@@ -549,6 +633,6 @@
     recordPredictions, verifyAndLearn, getBias, hasLearning,
     computeWeights, getInsights, getStats, MODEL_NAMES, DEFAULT_WEIGHTS,
     getQ, trainDeviceAI, addDeviceSample, applyDeviceAI, getDeviceInfo,
-    getScoreboard, explainForecast,
+    getScoreboard, explainForecast, getAccuracyCompare,
   };
 })();
