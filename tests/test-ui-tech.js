@@ -42,6 +42,7 @@ const context = vm.createContext({
 context.window = context;
 context.matchMedia = () => ({ matches: false });
 vm.runInContext(read("js/i18n.js").replace("  const LOCALES =", "  window.__strings = STRINGS;\n  const LOCALES ="), context);
+vm.runInContext(read("js/climora-utils.js"), context);
 context.ClimoraIcons = { svg: () => "<svg aria-hidden=\"true\"></svg>" };
 context.ClimoraRadar = { init: () => {} };
 context.ClimoraChart = { drawTempChart: () => {} };
