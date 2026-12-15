@@ -34,8 +34,10 @@ jobs:
 
       - name: Key-lekscan (OpenRouter/AWS/Google/GitHub patronen)
         run: |
+          # tests/ is uitgesloten: daar staat bewust een NEP-testkey
+          # (sk-or-v1-testkey...) als vastegraak voor de securitytest zelf.
           if grep -rInE "sk-or-v1-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}" \
-             --exclude-dir=.git . ; then
+             --exclude-dir=.git --exclude-dir=tests . ; then
             echo "::error::Mogelijke API-key in de repo gevonden!"
             exit 1
           else
