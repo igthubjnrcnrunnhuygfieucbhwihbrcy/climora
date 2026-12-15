@@ -140,3 +140,53 @@ eerst nagekeken moet worden. Merge is altijd een handmatige, bewuste stap.
 sleutel om de site te bewaken en te verbeteren, de zelfcontrole checkt de
 techniek, de federatie maakt het model collectief slimmer — en alles wat
 beveiliging raakt gaat via een nakijk-stap, nooit via een automatische push.
+
+---
+
+## 7. Architectuurbeslissingen (2026-12, na externe review)
+
+### 7.1 Design 2: apart tweede ontwerp, niet promoveren
+
+**Beslissing:** design2 blijft een parallel tweede ontwerp op `/design2/` en
+wordt (nu) niet gepromoveerd naar het hoofdontwerp. Reden: Glass Sky (main)
+is het herkenbare gezicht; design2 (v7-dashboard) is het experiment. Pas als
+design2 minimaal evenveel functies én betere meetbare resultaten heeft, is
+promotie een optie — en dat is een bewuste productkeuze, geen technische.
+
+**Gevolg:** de bijna-kopie (1.761 van 3.720 regels identiek) is bewust, maar
+de pijn wordt beperkt door gedeelde, byte-identieke helpers te extraheren naar
+`js/climora-utils.js` (zie 7.2). Elke bugfix in een helper is er daarna één.
+
+### 7.2 Codehygiëne
+
+- `js/main.js` en `js/main-design2.js` blijven elk één IIFE (geen build-stap),
+  maar pure helpers zonder state (fmtDate, escapeHtml, pct, wmean, beaufort,
+  uvInfo, aqiInfo, outdoorScore, dayOfYearNum, uiIcon + iconpaden) staan in
+  `js/climora-utils.js` en worden door beide geladen. Verder opsplitsen kan
+  pas ná een build-stap-beslissing; gefaseerd, nooit alles tegelijk.
+- **Dormante modules:** `js/models.js`, `js/slm.js`, `js/vault.js`,
+  `js/health.js`, `js/guardian.js` worden door geen enkele pagina geladen,
+  maar wél getest (`tests/test-security.js`). Ze blijven als geteste
+  bibliotheek staan; activeren of verwijderen is een latere beslissing.
+- **CSS:** main laadt zes stylesheets; overwegen om ze in vastgestelde
+  cascade-volgorde samen te voegen tot één `css/climora.css` (dezelfde
+  volgorde = zelfde gedrag). Design2 behoudt zijn eigen stapel.
+
+### 7.3 Externe diensten (privacy-audit)
+
+De privacyverklaring somt nu alle derden op die het IP-adres van een bezoeker
+zien: Open-Meteo, MET Norway, RainViewer, OpenStreetMap/Nominatim, de
+IP-locatiediensten (ipapi.co, bigdatacloud, geojs.io), allorigins.win (CORS-
+proxy voor MeteoAlarm) en unpkg.com (Leaflet-CDN, met SRI). Bekende risico's,
+bewust geaccepteerd voor deze gratis opzet: de IP-diensten en de proxy hebben
+geen SLA; per functie is er een terugval (GPS, handmatige keuze, later opnieuw
+proberen). Een eigen proxy zou dit oplossen maar introduceert een server met
+logboeken — tegenstrijdig met "geen servers die persoonsgegevens opslaan".
+
+### 7.4 Kwaliteitspoort in CI
+
+De oude bron-tekstcontroles (letterlijke strings in `caelia.js`) zijn
+vervangen door `tests/test-caelia-gate.js`: een gedragstest die het brein écht
+traint op (1) een leerbaar signaal — poort moet halen — en (2) pure ruis —
+poort moet weigeren én de 40-daagse pijler moet blijven werken. Alleen de
+volgorde-assertie (gewichten bewaren pas ná de poort) blijft als broncontrole.

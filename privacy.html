@@ -32,6 +32,18 @@
       <p>De app bewaart uitsluitend functionele instellingen lokaal in uw browser: gekozen locatie, favorieten, taal, weergavemodus (publiek/pro) en de leermetingen van de AI Captain (modelvergelijkingen en bias-statistieken). Deze gegevens verlaten uw toestel niet en zijn op elk moment te wissen via de browserinstellingen ("sitegegevens wissen").</p>
       <h2>Externe diensten</h2>
       <p>Voor weerdata worden sleutelloze, gratis openbare API's geraadpleegd: Open-Meteo (forecast, archief, luchtkwaliteit, geocoding), MET Norway, RainViewer (radar) en MeteoAlarm (waarschuwingen, via een openbare CORS-proxy). Deze diensten ontvangen uw IP-adres en de opgevraagde coördinaten; zij hanteren eigen privacyverklaringen. Er wordt niets naar eigen servers gestuurd.</p>
+      <h3>Volledig overzicht van derden die uw IP-adres zien</h3>
+      <p>Bij normaal gebruik komt uw IP-adres terecht bij:</p>
+      <ul>
+        <li><strong>Open-Meteo</strong> (api., archive-, air-quality-, seasonal- en geocoding-api) — weerdata, klimaatarchief, luchtkwaliteit, plaatszoeken;</li>
+        <li><strong>MET Norway</strong> (api.met.no) — weerdata en plaatsbepaling via hun API;</li>
+        <li><strong>RainViewer</strong> (api. en tilecache.rainviewer.com) — radartegels;</li>
+        <li><strong>OpenStreetMap</strong> (nominatim.openstreetmap.org, tile.openstreetmap.org) — plaatszoeken en kaarttegels;</li>
+        <li><strong>IP-locatiediensten</strong>: ipapi.co, api.bigdatacloud.net en get.geojs.io — één van deze bepaalt uw grove locatie als GPS niet beschikbaar is;</li>
+        <li><strong>api.allorigins.win</strong> — openbare CORS-proxy voor het MeteoAlarm-waarschuwingsvoer (uw IP-adres wordt ook bij deze derde partij gezien);</li>
+        <li><strong>unpkg.com</strong> — CDN voor de Leaflet-kaartbibliotheek (met SRI-integriteitscontrole).</li>
+      </ul>
+      <p class="muted">De IP-locatiediensten en de CORS-proxy zijn afhankelijkheden van derden zonder SLA: als één ervan uitvalt, valt alleen die functie terug (GPS, handmatige keuze of een latere waarschuwingscontrole). De app blijft zonder al deze diensten werken via de offline-cache.</p>
       <h2>Uw rechten</h2>
       <p>Omdat er geen persoonsgegevens bij ons bekend zijn, zijn er geen inzage- of verwijderverzoeken nodig: alle opslag zit in uw eigen browser en is zelf te wissen.</p>
       <p><a href="index.html">← terug naar Climora</a></p>
