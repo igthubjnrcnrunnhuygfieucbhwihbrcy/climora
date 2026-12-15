@@ -122,16 +122,44 @@
         prob = 55; changed = true;
       }
 
+      /* 4) Nachtelijke uitstraling: heldere, rustige dag heeft extra afkoeling */
+      if (code <= 1 && (day.wind == null || day.wind < 15) && tmax != null && tmin != null && (tmax - tmin) < 5 && expectedRange >= 7) {
+        const drop = round1(Math.min(1.5, (expectedRange - (tmax - tmin)) * 0.25));
+        if (drop >= 0.3) {
+          tmin = round1(tmin - drop);
+          trace.push({
+            date: day.date,
+            text: "Pass 4 — kennis (uitstraling): heldere, rustige condities (code " + code + ") geven extra nachtelijke afkoeling, tmin " + drop + "° lager.",
+          });
+          changed = true;
+        }
+      }
+
       out.tmax = tmax; out.tmin = tmin;
       if (changed) out.precipProb = prob != null ? prob : out.precipProb;
       return out;
     });
 
+    /* 5) Synoptische continuïteit: onrealistische dag-op-dag sprong (>11°C) zonder front dempen */
+    for (let i = 1; i < refined.length; i++) {
+      const prev = refined[i - 1], cur = refined[i];
+      if (prev.tmax == null || cur.tmax == null) continue;
+      const jump = cur.tmax - prev.tmax;
+      if (Math.abs(jump) > 11 && (cur.precip || 0) < 0.5 && (cur.precipProb || 0) < 40) {
+        const damp = round1(jump * 0.25);
+        cur.tmax = round1(cur.tmax - damp);
+        trace.push({
+          date: cur.date,
+          text: "Pass 4 — kennis (synoptische continuïteit): sprong van " + round1(jump) + "° zonder frontaal signaal gedempt met " + (-damp) + "°.",
+        });
+      }
+    }
+
     return { refined, trace, corrections, thoughts: list };
   }
 
   function getLibraryStats() {
-    return { regels: 4, bronnen: LIBRARY.bronnen.length, gedachten: loadThoughts().length };
+    return { regels: 5, bronnen: LIBRARY.bronnen.length, gedachten: loadThoughts().length };
   }
 
   window.ClimoraKnowledge = { runCaeliaPhysicsReasoning, getLibraryStats, LIBRARY, loadThoughts };

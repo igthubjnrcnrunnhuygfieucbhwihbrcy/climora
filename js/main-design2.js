@@ -451,7 +451,7 @@
       let w = null;
       try {
         if (typeof Worker === "undefined") { directCaeliaBrain(payload); return; }
-        w = new Worker("js/caelia-worker.js?v=20261216ui20");
+        w = new Worker("js/caelia-worker.js?v=20261216ui22");
         w.onerror = () => { try { w.terminate(); } catch { /* negeer */ } directCaeliaBrain(payload); };
         w.onmessage = (msg) => {
           const d = msg.data || {};
@@ -1374,6 +1374,29 @@
       rows.push(`<div class="sb-row"><span>${escapeHtml(I18N().t("sb_brier"))}</span><strong>${escapeHtml(avg.toFixed(3).replace(".", ","))}</strong></div>`);
     }
 
+    /* Explainable AI: modelconsensus & topmodel samenvatting — leg uit
+       waarom de consensus is wat die is (topmodel, spreiding, uitschieter,
+       device AI), i.p.v. alleen cijfers tonen. */
+    let explainHtml = "";
+    try {
+      if (Captain().explainForecast && state.location) {
+        const lk = `${state.location.lat.toFixed(2)},${state.location.lon.toFixed(2)}`;
+        const ex = Captain().explainForecast(lk, state.daily, state.rawModels || []);
+        const agreeKey = ex.agreement === "high" ? "ex_agree_high" : ex.agreement === "moderate" ? "ex_agree_moderate" : ex.agreement === "low" ? "ex_agree_low" : null;
+        const parts = [I18N().t("ex_topmodel", { model: escapeHtml(ex.topModel), pct: ex.topWeightPct })];
+        if (agreeKey && ex.spreadC != null) {
+          const spreadTxt = ex.spreadC.toFixed(1).replace(".", ",");
+          const spreadLabel = escapeHtml(I18N().t("ex_spread", { v: spreadTxt }));
+          parts.push(`${escapeHtml(I18N().t(agreeKey))} (${spreadLabel})`);
+        }
+        if (ex.outlierModel && Math.abs(ex.outlierDeltaC) >= 1.5) {
+          parts.push(`${escapeHtml(ex.outlierModel)} ${ex.outlierDeltaC > 0 ? "+" : ""}${ex.outlierDeltaC.toFixed(1).replace(".", ",")}°C`);
+        }
+        if (ex.deviceTrained) parts.push(escapeHtml(I18N().t("ex_device")));
+        explainHtml = `<p class="muted small" style="margin:6px 0 8px">${parts.join(" · ")}</p>`;
+      }
+    } catch { /* uitleg mag nooit de scoreboard breken */ }
+
     /* Modelgewichten: wie telt nu het zwaarst mee in de consensus */
     let weightsHtml = "";
     if (sb) {
@@ -1410,7 +1433,7 @@
     const gateInfo = gate
       ? `<p class="muted small sb-gate-info">${escapeHtml(I18N().t("sb_gate_info", { ai: gate.validationC, base: gate.baselineC }))}</p>`
       : "";
-    body.innerHTML = badge + anenRow
+    body.innerHTML = badge + explainHtml + anenRow
       + (rows.length ? `<div class="sb-rows">${rows.join("")}</div>` : "")
       + gateInfo + weightsHtml + collective;
   }
