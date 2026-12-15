@@ -181,7 +181,7 @@
       e.verified = true;
       verified++;
       try { updateQ(locKey, e.model, e.v, err); } catch { /* bandit mag nooit breken */ }
-      try { addDeviceSample(locKey, e.date, e.model, e.v, err); } catch { /* device samples nooit breken */ }
+      try { addDeviceSample(locKey, e.date, e.model, e.v, err, e.lead); } catch { /* device samples nooit breken */ }
 
       const bucket = e.lead <= 3 ? "1-3" : e.lead <= 7 ? "4-7" : "8-16";
       const memKey = `${e.model}|${e.v}|${bucket}`;
@@ -237,23 +237,34 @@
   }
 
   /* ── 4. Dynamische gewichten (70/30-blend) ─────────── */
-  function computeWeights(locKey) {
+  /* Met een lead (of null voor alles) kunnen de gewichten per termijn
+     (1-3 / 4-7 / 8-16 dagen) verschillen: een model dat op dag 1 sterk is,
+     hoeft op dag 10 niet de beste te zijn. De RMSE wordt gemengd met de
+     EMA van de absolute fout (65/35) zodat recente prestaties sneller
+     meetellen zonder dat één uitschieter alles bepaalt. */
+  function computeWeights(locKey, lead) {
     const memory = load(KEY_MEMORY, {});
+    const targetBucket = lead != null ? (lead <= 3 ? "1-3" : lead <= 7 ? "4-7" : "8-16") : null;
     const rmse = {};
     for (const model of Object.keys(DEFAULT_WEIGHTS)) {
-      let sse = 0, n = 0;
+      let sse = 0, n = 0, emaSum = 0, emaN = 0;
       for (const k of Object.keys(memory)) {
-        const [m, , ] = k.split("|");
+        const [m, , b] = k.split("|");
         if (m !== model) continue;
+        if (targetBucket && b !== targetBucket) continue;
         const mem = memory[k];
         const mse = mem.sumSq / mem.n - Math.pow(mem.sumErr / mem.n, 2);
         sse += Math.max(0, mse) * mem.n;
         n += mem.n;
+        if (mem.emaAbs != null) { emaSum += mem.emaAbs; emaN++; }
       }
-      if (n >= 5) rmse[model] = Math.sqrt(sse / n);
+      if (n >= 5) {
+        const baseRmse = Math.sqrt(sse / n);
+        rmse[model] = emaN ? 0.65 * baseRmse + 0.35 * (emaSum / emaN) : baseRmse;
+      }
     }
     const models = Object.keys(rmse);
-    if (!models.length) return { weights: Object.assign({}, DEFAULT_WEIGHTS), learned: false };
+    if (!models.length) return targetBucket ? computeWeights(locKey) : { weights: Object.assign({}, DEFAULT_WEIGHTS), learned: false };
 
     const invSum = models.reduce((s, m) => s + 1 / Math.max(0.1, rmse[m]), 0);
     const learned = {};
@@ -432,44 +443,101 @@
     return info;
   }
 
-  /** Voeg een geverifieerde sample toe (per datum per model één rij). */
-  function addDeviceSample(locKey, date, model, v, err) {
+  /** Voeg een geverifieerde sample toe (per datum én model één rij, met
+     lead-tijd erbij — dat maakt de foutnet-features (model + lead) bruikbaar). */
+  function addDeviceSample(locKey, date, model, v, err, lead) {
     const dsKey = `climora_devsamples_${locKey}`;
     const samples = load(dsKey, []);
-    let row = samples.find(s => s.date === date);
-    if (!row) { row = { date, model, lead: null, errTmax: null, errTmin: null }; samples.push(row); }
+    let row = samples.find(s => s.date === date && s.model === model);
+    if (!row) {
+      const safeLead = (lead != null && Number.isFinite(lead) && lead >= 1) ? lead : 1;
+      row = { date, model, lead: safeLead, errTmax: null, errTmin: null, errPrecip: null };
+      samples.push(row);
+    }
     if (v === "tmax") row.errTmax = err;
     else if (v === "tmin") row.errTmin = err;
-    if (row.lead == null) row.lead = Math.round((new Date(date) - new Date(todayStr())) / 86400000);
+    else if (v === "precip") row.errPrecip = err;
     if (samples.length > 400) samples.splice(0, samples.length - 400);
     save(dsKey, samples);
   }
 
-  /** Corrigeer dagvoorspellingen met het geleerde klimaatnet (systeemberichten). */
+  /** Corrigeer dagvoorspellingen met het geleerde klimaatnet (systeemberichten)
+     én schat de onzekerheid per dag met het foutnet (als dat getraind is). */
   function applyDeviceAI(locKey, daily) {
     const Neural = window.ClimoraNeural;
     if (!Neural || !Array.isArray(daily) || !daily.length) return daily;
     const meta = load(deviceMetaKey(locKey), {});
     if (!meta.trained) return daily;
-    let net;
+    let net, foutNet = null;
     try {
       net = new Neural.MLP([3, 24, 24, 2], 2024);
       if (!Neural.loadWeights(net, `climora_device_klimaat_${locKey}`)) return daily;
+      const fn = new Neural.MLP([12, 12, 1], 2025);
+      if (Neural.loadWeights(fn, `climora_device_fout_${locKey}`)) foutNet = fn;
     } catch { return daily; }
     const today = todayStr();
     return daily.map((d, i) => {
       if (!d || !d.date || d.date < today) return d;
       const [sin, cos] = seasonFeat(d.date);
-      const out = net.predict([Math.min(1, Math.max(1, i + 1) / 16), sin, cos]);
+      const leadNorm = Math.min(1, Math.max(1, i + 1) / 16);
+      const out = net.predict([leadNorm, sin, cos]);
       const corrT = Math.max(-2, Math.min(2, -out[0] * 5)) * 0.5;
       const corrM = Math.max(-2, Math.min(2, -out[1] * 5)) * 0.5;
+      let uncertainty = null;
+      if (foutNet) {
+        /* foutnet-features: [lead, sin, cos, 5x model-one-hot (ecmwf), tmax, tmin, precip, 1] */
+        const fOut = foutNet.predict([leadNorm, sin, cos, 1, 0, 0, 0, 0, 1, 0, 0, 1]);
+        uncertainty = Math.round(Math.max(0.2, Math.min(5, fOut[0] * 5)) * 10) / 10;
+      }
       return {
         ...d,
         tmax: d.tmax != null ? Math.round((d.tmax + corrT) * 10) / 10 : d.tmax,
         tmin: d.tmin != null ? Math.round((d.tmin + corrM) * 10) / 10 : d.tmin,
-        _device: { corrT: Math.round(corrT * 10) / 10, corrM: Math.round(corrM * 10) / 10 },
+        _device: { corrT: Math.round(corrT * 10) / 10, corrM: Math.round(corrM * 10) / 10, uncertainty },
       };
     });
+  }
+
+  /** Explainable AI: vat modelconsensus, afwijkingen en geleerde voorkeur
+     samen in één object — bedoeld voor uitleg in de UI (mag ook gebruikt
+     worden zonder dat er al geleerde gewichten zijn). */
+  function explainForecast(locKey, daily, models) {
+    const wInfo = computeWeights(locKey);
+    const entries = Object.entries(wInfo.weights).sort((a, b) => b[1] - a[1]);
+    const topId = entries[0] ? entries[0][0] : "ecmwf_ifs025";
+    const topWeightPct = Math.round(((entries[0] && entries[0][1]) || 0.22) * 100);
+    let spreadC = null, outlierModel = null, outlierDeltaC = 0;
+    if (Array.isArray(models) && models.length >= 2 && Array.isArray(daily) && daily.length) {
+      const d0 = daily[0].date;
+      const vals = [];
+      for (const m of models) {
+        if (!m || !m.daily || !m.daily.time) continue;
+        const idx = m.daily.time.indexOf(d0);
+        if (idx >= 0 && m.daily.temperature_2m_max[idx] != null) {
+          vals.push({ id: m.modelId, name: MODEL_NAMES[m.modelId] || m.modelId, v: m.daily.temperature_2m_max[idx] });
+        }
+      }
+      if (vals.length >= 2) {
+        const mean = vals.reduce((s, x) => s + x.v, 0) / vals.length;
+        spreadC = Math.round((Math.max(...vals.map(x => x.v)) - Math.min(...vals.map(x => x.v))) * 10) / 10;
+        let maxAbs = 0;
+        for (const x of vals) {
+          const d = x.v - mean;
+          if (Math.abs(d) > maxAbs) { maxAbs = Math.abs(d); outlierModel = x.name; outlierDeltaC = Math.round(d * 10) / 10; }
+        }
+      }
+    }
+    const agreement = spreadC == null ? "unknown" : spreadC < 1.5 ? "high" : spreadC <= 3.0 ? "moderate" : "low";
+    return {
+      topModel: MODEL_NAMES[topId] || topId,
+      topWeightPct,
+      learned: wInfo.learned,
+      agreement,
+      spreadC,
+      outlierModel,
+      outlierDeltaC,
+      deviceTrained: getDeviceInfo(locKey).trained,
+    };
   }
 
   function getDeviceInfo(locKey) {
@@ -481,6 +549,6 @@
     recordPredictions, verifyAndLearn, getBias, hasLearning,
     computeWeights, getInsights, getStats, MODEL_NAMES, DEFAULT_WEIGHTS,
     getQ, trainDeviceAI, addDeviceSample, applyDeviceAI, getDeviceInfo,
-    getScoreboard,
+    getScoreboard, explainForecast,
   };
 })();
