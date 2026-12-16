@@ -8,9 +8,10 @@
  *  - SNELLER: met een collectieve warm start traint CAELIA in 8 epochs
  *    i.p.v. 25 (korte verfijning i.p.v. leren vanaf nul).
  * Privacy: alleen {W,B}-gewichten + sessieteller; doneren is opt-in.
- * Publicatie gaat NÓÓIT automatisch: donaties worden als bestand ge-exporteerd
- * en belanden via een pull request in data/collective-brain.json — eerst
- * nakijken door de beheerder. */
+ * Donaties gaan naar een eigen Cloudflare Worker (KV-namespace, lopend
+ * gemiddelde server-side, geen IP-opslag in eigen code) en de snapshot kan
+ * óók als bestand ge-exporteerd worden voor een PR in
+ * data/collective-brain.json (terugval + handmatige route). */
 (function () {
   "use strict";
 
@@ -18,6 +19,10 @@
   const DONATE_KEY = cell => `caelia_donation_${cell}`;
   const CACHE_KEY = "caelia_collective_cache";
   const SNAPSHOT_URL = "data/collective-brain.json";
+  /* Eigen Cloudflare Worker voor het collectieve brein (opt-in):
+     snapshot lezen + donaties direct naartoe. data/collective-brain.json
+     blijft als terugval bestaan voor als de worker onbereikbaar is. */
+  const WORKER_URL = "https://climora-api.boertjesgijs.workers.dev";
 
   function cellOf(lat, lon) {
     /* 0,5° klimaatcel: deelt locatie af tot grof raster (geen exacte plek) */
@@ -45,7 +50,22 @@
       merged.W.push(net.W[l].map((row, i) => row.map((w, j) => ((cur && cur.W[l][i][j] || 0) * n + w) / (n + 1))));
       merged.B.push(net.B[l].map((b, i) => ((cur && cur.B[l][i] || 0) * n + b) / (n + 1)));
     }
-    try { localStorage.setItem(DONATE_KEY(cell), JSON.stringify(merged)); return true; } catch { return false; }
+    try { localStorage.setItem(DONATE_KEY(cell), JSON.stringify(merged)); } catch { return false; }
+    /* Fire-and-forget donatie naar de worker (alleen breinversie v11, die de
+       server accepteert). Fouten zijn hier bewust onzichtbaar: doneren mag
+       nooit de app verstoren. */
+    if (merged.brainVersion === "v11") {
+      try {
+        fetch(`${WORKER_URL}/brain/donate`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cell, W: merged.W, B: merged.B, count: 1, sessions: merged.sessions, brainVersion: "v11" }),
+          keepalive: true,
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => { /* negeer */ });
+      } catch { /* negeer */ }
+    }
+    return true;
   }
 
   /** Haal de collectieve snapshot op (één keer per sessie, offline-safe). */
@@ -53,6 +73,15 @@
   async function fetchSnapshot() {
     if (fetched) return cached();
     fetched = true;
+    /* 1) Eigen worker; 2) statische snapshot; 3) localStorage-cache. */
+    try {
+      const r = await fetch(`${WORKER_URL}/brain/snapshot`, { cache: "no-cache", signal: AbortSignal.timeout(8000) });
+      if (r.ok) {
+        const data = await r.json();
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch { /* vol */ }
+        return data;
+      }
+    } catch { /* worker onbereikbaar: statische snapshot proberen */ }
     try {
       const r = await fetch(SNAPSHOT_URL, { cache: "no-cache" });
       if (r.ok) {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- frame-ancestors hoort in een HTTP-header (Caddyfile.example), niet in een meta-tag: browsers negeren hem hier en loggen een CSP-fout. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; img-src 'self' data: https: blob:; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://seasonal-api.open-meteo.com https://api.met.no https://api.bigdatacloud.net https://get.geojs.io https://ipapi.co https://nominatim.openstreetmap.org https://api.allorigins.win https://api.rainviewer.com https://tilecache.rainviewer.com https://openrouter.ai; font-src 'self' https://fonts.gstatic.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; img-src 'self' data: https: blob:; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://archive-api.open-meteo.com https://air-quality-api.open-meteo.com https://seasonal-api.open-meteo.com https://api.met.no https://api.bigdatacloud.net https://get.geojs.io https://ipapi.co https://nominatim.openstreetmap.org https://climora-api.boertjesgijs.workers.dev https://api.allorigins.win https://api.rainviewer.com https://tilecache.rainviewer.com https://openrouter.ai; font-src 'self' https://fonts.gstatic.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>ClimoraWeather — Weer tot 40 dagen vooruit</title>
   <meta name="description" content="Het weer tot 40 dagen vooruit — duidelijk, betrouwbaar en snel. Regenradar, luchtkwaliteit en lange-termijnverwachting voor jouw plek." />
@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="css/climora.css?v=20261216ui23" />
+  <link rel="stylesheet" href="css/climora.css?v=20261216ui24" />
   <meta name="theme-color" content="#cde7ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -226,17 +226,17 @@
   </div>
 
   <noscript><p class="noscript-notice">Climora heeft JavaScript nodig om actuele weergegevens op te halen. Schakel JavaScript in en laad de pagina opnieuw.</p></noscript>
-  <script src="js/climora-utils.js?v=20261216ui23"></script>
-  <script src="js/i18n.js?v=20261216ui23"></script>
-  <script src="js/icons.js?v=20261216ui23"></script>
-  <script src="js/api.js?v=20261216ui23"></script>
-  <script src="js/neuralnet.js?v=20261216ui23"></script>
-  <script src="js/caelia-knowledge.js?v=20261216ui23"></script>
-  <script src="js/federate.js?v=20261216ui23"></script>
-  <script src="js/captain.js?v=20261216ui23"></script>
-  <script src="js/caelia.js?v=20261216ui23"></script>
-  <script src="js/chart.js?v=20261216ui23"></script>
-  <script src="js/radar.js?v=20261216ui23"></script>
-  <script src="js/main.js?v=20261216ui23"></script>
+  <script src="js/climora-utils.js?v=20261216ui24"></script>
+  <script src="js/i18n.js?v=20261216ui24"></script>
+  <script src="js/icons.js?v=20261216ui24"></script>
+  <script src="js/api.js?v=20261216ui24"></script>
+  <script src="js/neuralnet.js?v=20261216ui24"></script>
+  <script src="js/caelia-knowledge.js?v=20261216ui24"></script>
+  <script src="js/federate.js?v=20261216ui24"></script>
+  <script src="js/captain.js?v=20261216ui24"></script>
+  <script src="js/caelia.js?v=20261216ui24"></script>
+  <script src="js/chart.js?v=20261216ui24"></script>
+  <script src="js/radar.js?v=20261216ui24"></script>
+  <script src="js/main.js?v=20261216ui24"></script>
 </body>
 </html>

@@ -321,35 +321,53 @@
   /* ── Waarschuwingen (MeteoAlarm via CORS-proxy) ────── */
   const METEOALARM_COUNTRIES = { NL: "netherlands", DE: "germany", BE: "belgium", FR: "france", GB: "united-kingdom", DK: "denmark", AT: "austria", CH: "switzerland", ES: "spain", IT: "italy", PT: "portugal", PL: "poland", LU: "luxembourg", IE: "ireland", NO: "norway", SE: "sweden", FI: "finland", EE: "estonia", LV: "latvia", LT: "lithuania", CZ: "czechia", SK: "slovakia", HU: "hungary", SI: "slovenia", HR: "croatia", RO: "romania", BG: "bulgaria", GR: "greece" };
 
+  /* Eigen MeteoAlarm-proxy op Cloudflare Workers (CORS + 5 min cache).
+     Eerste keus; allorigins blijft als terugval als de proxy onbereikbaar is. */
+  const WORKER_URL = "https://climora-api.boertjesgijs.workers.dev";
+
+  function parseMeteoAlarm(xmlText) {
+    const xml = new DOMParser().parseFromString(xmlText, "text/xml");
+    const entries = Array.from(xml.getElementsByTagName("entry")).slice(0, 8);
+    const out = [];
+    for (const e of entries) {
+      const get = tag => {
+        const el = e.getElementsByTagName(tag)[0];
+        return el ? el.textContent.trim() : "";
+      };
+      const raw = (get("cap:severity") || get("severity") || "moderate").toLowerCase();
+      const level = raw.includes("extreme") ? "rood" : raw.includes("severe") ? "oranje" : "geel";
+      out.push({
+        level,
+        title: get("cap:event") || get("event") || get("title") || "Waarschuwing",
+        area: get("cap:areaDesc") || get("areaDesc") || "",
+        summary: get("cap:description") || get("description") || "",
+        source: "MeteoAlarm",
+      });
+    }
+    return out;
+  }
+
   async function fetchWarnings(countryCode) {
     const slug = METEOALARM_COUNTRIES[countryCode];
     if (!slug) return [];
     const feedUrl = `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-${slug}`;
-    try {
-      const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(feedUrl)}`, { signal: AbortSignal.timeout(TIMEOUT) });
-      if (!res.ok) return [];
-      const xml = new DOMParser().parseFromString(await res.text(), "text/xml");
-      const entries = Array.from(xml.getElementsByTagName("entry")).slice(0, 8);
-      const out = [];
-      for (const e of entries) {
-        const get = tag => {
-          const el = e.getElementsByTagName(tag)[0];
-          return el ? el.textContent.trim() : "";
-        };
-        const raw = (get("cap:severity") || get("severity") || "moderate").toLowerCase();
-        const level = raw.includes("extreme") ? "rood" : raw.includes("severe") ? "oranje" : "geel";
-        out.push({
-          level,
-          title: get("cap:event") || get("event") || get("title") || "Waarschuwing",
-          area: get("cap:areaDesc") || get("areaDesc") || "",
-          summary: get("cap:description") || get("description") || "",
-          source: "MeteoAlarm",
-        });
-      }
-      return out;
-    } catch {
-      return [];
+    /* 1) Eigen worker-proxy; 2) allorigins als terugval. */
+    const attempts = [
+      `${WORKER_URL}/warn?feed=${slug}`,
+      `https://api.allorigins.win/raw?url=${encodeURIComponent(feedUrl)}`,
+    ];
+    for (const url of attempts) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT) });
+        if (!res.ok) continue;
+        const warnings = parseMeteoAlarm(await res.text());
+        if (warnings.length) return warnings;
+        /* Een lege feed is geldig (geen waarschuwingen) — alleen doorgaan
+           bij een XML-fout, niet bij een leeg antwoord. */
+        return warnings;
+      } catch { /* volgende poging */ }
     }
+    return [];
   }
 
   /* ── RainViewer (radar) ────────────────────────────── */
