@@ -17,7 +17,8 @@ const TELE_SETS: Record<string, string> = {
   pna: "https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.pna.index.b500101.current.ascii",
   oni: "https://psl.noaa.gov/data/correlation/oni.data",
 };
-const TELE_RE = /^[a-z]{3}$/;
+/* nao/oni (3) én ao (2) toestaan */
+const TELE_RE = /^[a-z]{2,4}$/;
 const TELE_TTL = 3600; // 1 uur — indexen verschijnen met enige vertraging
 
 const CORS = {
@@ -70,7 +71,11 @@ export default {
       const cacheKey = new Request(target, { method: "GET" });
       let res = await cache.match(cacheKey);
       if (!res) {
-        res = await fetch(target, { headers: { "user-agent": "ClimoraWeather/1.0" } });
+        try {
+          res = await fetch(target, { headers: { "user-agent": "ClimoraWeather/1.0" } });
+        } catch {
+          return json({ error: "upstream onbereikbaar" }, 502);
+        }
         const ctype = res.headers.get("content-type") || "";
         if (res.ok && ctype.includes("xml")) {
           const copy = new Response(res.body, res);
@@ -149,7 +154,11 @@ export default {
       const cacheKey = new Request(target, { method: "GET" });
       let res = await cache.match(cacheKey);
       if (!res) {
-        res = await fetch(target, { headers: { "user-agent": "ClimoraWeather/1.0" } });
+        try {
+          res = await fetch(target, { headers: { "user-agent": "ClimoraWeather/1.0" } });
+        } catch {
+          return json({ error: "upstream onbereikbaar" }, 502);
+        }
         if (res.ok) {
           const copy = new Response(res.body, res);
           copy.headers.set("cache-control", `public, max-age=${TELE_TTL}`);
