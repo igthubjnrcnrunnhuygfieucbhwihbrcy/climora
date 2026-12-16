@@ -1097,8 +1097,11 @@
            statistiek en wordt géén enkele correctie gebruikt. */
         const boostWins = valZC != null && Number.isFinite(valZC) && valZC < valZ;
         const bestZ = boostWins ? valZC : valZ;
+        /* Marge van 2%: op pure ruis is een verschil van <2% statistische
+           toeval (twee RMSE-schattingen van hetzelfde gemiddelde), geen
+           echte voorspelkracht — zo kan de poort nooit "winnen" op ruis. */
         const gate = {
-          passed: Number.isFinite(bestZ) && Number.isFinite(baseZ) && bestZ < baseZ,
+          passed: Number.isFinite(bestZ) && Number.isFinite(baseZ) && bestZ < baseZ * 0.98,
           mode: boostWins ? "netwerk+boosting" : "netwerk",
           validationC: Math.round(bestZ * avgStd * 10) / 10,
           baselineC: Math.round(baseZ * avgStd * 10) / 10,
