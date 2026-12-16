@@ -280,6 +280,10 @@
      3. LEREN DOOR: warm start — gewichten blijven in localStorage per locatie. */
 
   /* v10: breder net (14 invoerkenmerken), 12 jaar echte meetdata, momentum-leren */
+  /* Teleconnectie-context (NOAA NAO/AO + ONI) — wordt per sessie vanuit de
+     payload (payload.tele) gevuld. De Web Worker heeft geen netwerk-API's,
+     dus de data komt via main.js binnen. Zonder tele blijft alles null-safe. */
+  let TELE = null;
   const BRAIN_VERSION = "v11";
   const SIZES = [14, 48, 32, 2];
   const HORIZONS = [1, 2, 3, 5, 7, 10, 14, 21, 30, 40];
@@ -804,6 +808,25 @@
     };
     const a = feat(anchorIdx);
     if (!a) return null;
+    /* Circulatie-matching: naast temperatuur/neerslag moeten analogen ook het
+      zelfde grootschalige circulatieregime hebben (NAO/AO, 7-daags gemiddeld).
+       Zonder tele-data (of met te weinig dekking) is deze term gewoon afwezig. */
+    const tmap = (typeof TELE === "object" && TELE && TELE.dailyMap) ? TELE.dailyMap : null;
+    const tele7 = (idx) => {
+      if (!tmap) return null;
+      let sn = 0, sa = 0, n = 0;
+      for (let b = 0; b < 7 && idx - b >= 0; b++) {
+        const e = tmap[days[idx - b] && days[idx - b].date];
+        if (!e) continue;
+        if (e.n != null) sn += e.n;
+        if (e.a != null) sa += e.a;
+        if (e.n != null || e.a != null) n++;
+      }
+      return n >= 3 ? { n: sn / n, a: sa / n } : null;
+    };
+    const aTel = tmap ? (TELE.current && TELE.current.nao != null
+      ? { n: TELE.current.nao, a: TELE.current.ao != null ? TELE.current.ao : 0 }
+      : tele7(anchorIdx)) : null;
     const cands = [];
     for (let i = 14; i + 40 < days.length; i++) {
       if (Math.abs(i - anchorIdx) < 90) continue; /* niet mezelf matchen */
@@ -812,9 +835,13 @@
       let dd = Math.abs(f.doy - a.doy);
       if (dd > 182) dd = 365 - dd;
       if (dd > 21) continue;
-      const dist = 1.2 * (f.zT - a.zT) ** 2 + 1.0 * (f.zTn - a.zTn) ** 2 +
+      let dist = 1.2 * (f.zT - a.zT) ** 2 + 1.0 * (f.zTn - a.zTn) ** 2 +
         1.6 * (f.zP - a.zP) ** 2 + 0.9 * Math.pow((f.dP - a.dP) / 8, 2) +
         1.4 * (f.z7 - a.z7) ** 2 + 0.6 * (f.wet - a.wet) ** 2;
+      if (aTel) {
+        const cTel = tele7(i);
+        if (cTel) dist += 0.9 * ((cTel.n - aTel.n) / 1.2) ** 2 + 0.6 * ((cTel.a - aTel.a) / 1.2) ** 2;
+      }
       cands.push({ i, dist });
     }
     cands.sort((x, y) => x.dist - y.dist);
@@ -928,8 +955,9 @@
     return used;
   }
 
-  function startCaeliaBrain({ lat, lon, daily, extended, archive, collective }, onUpdate) {
+  function startCaeliaBrain({ lat, lon, daily, extended, archive, collective, tele }, onUpdate) {
     const my = ++session;
+    TELE = tele || null; /* circulatie-context voor de analoge matching */
     const say = s => { if (session === my) onUpdate(s); };
     const cancelled = () => session !== my;
     const Neural = window.ClimoraNeural;

@@ -410,6 +410,103 @@
     return { dates: az.daily.time, nao, avg, state };
   }
 
+  /* == Teleconnectie-indexen (NOAA CPC dagelijks + NOAA PSL ONI) == */
+  /* Echte circulatie-indexen in plaats van alleen de MSLP-proxy:
+     genormaliseerde NAO/AO (sinds 1950) en de Oceanic Niño Index.
+     De indexen hebben geen CORS — ze lopen via de eigen worker
+     (/tele?set=...) met allorigins als terugval. */
+  function parseTeleDaily(text) {
+    if (!text) return null;
+    const map = {};
+    for (const line of text.trim().split("\n")) {
+      const p = line.trim().split(/\s+/);
+      if (p.length < 4) continue;
+      const v = parseFloat(p[3]);
+      if (!Number.isFinite(v)) continue;
+      map[`${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`] = v;
+    }
+    return Object.keys(map).length ? map : null;
+  }
+
+  function parseOni(text) {
+    if (!text) return null;
+    const rows = [];
+    for (const line of text.trim().split("\n")) {
+      const p = line.trim().split(/\s+/);
+      if (!p.length) continue;
+      const year = parseInt(p[0], 10);
+      if (!Number.isFinite(year)) continue;
+      for (let m = 0; m < 12; m++) {
+        const v = parseFloat(p[m + 1]);
+        if (Number.isFinite(v) && v > -90) rows.push({ date: `${year}-${String(m + 1).padStart(2, "0")}-15`, oni: v });
+      }
+    }
+    return rows.length ? rows : null;
+  }
+
+  function ensoPhaseOf(oni) {
+    if (oni == null) return null;
+    if (oni <= -0.5) return "nina";
+    if (oni >= 0.5) return "nino";
+    return "neu";
+  }
+
+  function recentAvg(map, dates, n) {
+    if (!map || !dates) return null;
+    const idx = dates.filter(d => map[d] != null).slice(-n);
+    if (!idx.length) return null;
+    return Math.round(idx.reduce((s, d) => s + map[d], 0) / idx.length * 100) / 100;
+  }
+
+  async function fetchTeleText(set) {
+    const attempts = [`${WORKER_URL}/tele?set=${set}`];
+    const upstream = set === "oni"
+      ? "https://psl.noaa.gov/data/correlation/oni.data"
+      : `https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.${set}.index.b500101.current.ascii`;
+    attempts.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(upstream)}`);
+    for (const url of attempts) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT) });
+        if (res.ok) return await res.text();
+      } catch { /* volgende poging */ }
+    }
+    return null;
+  }
+
+  async function fetchTeleconnection() {
+    try {
+      const [naoTxt, aoTxt, oniTxt] = await Promise.all([
+        fetchTeleText("nao"), fetchTeleText("ao"), fetchTeleText("oni"),
+      ]);
+      const nao = parseTeleDaily(naoTxt);
+      const ao = parseTeleDaily(aoTxt);
+      const oni = parseOni(oniTxt);
+      if (!nao && !ao && !oni) return null;
+
+      const allDates = [...new Set([...Object.keys(nao || {}), ...Object.keys(ao || {})])].sort();
+      const lastDate = allDates.length ? allDates[allDates.length - 1] : null;
+      const current = {
+        nao: recentAvg(nao, allDates, 7),
+        ao: recentAvg(ao, allDates, 7),
+        date: lastDate,
+        oni: oni && oni.length ? oni[oni.length - 1].oni : null,
+        ensoPhase: null,
+      };
+      current.ensoPhase = ensoPhaseOf(current.oni);
+      /* Compacte map (alleen NAO+AO) voor circulatie-matching in het
+         Analog Ensemble; de aanroeper kan hem verder filteren op de
+         archiefdatums vóór die hem over de grens (worker) stuurt. */
+      const dailyMap = {};
+      if (nao || ao) {
+        for (const d of allDates) {
+          const en = nao?.[d] ?? null, eo = ao?.[d] ?? null;
+          if (en != null || eo != null) dailyMap[d] = { n: en, a: eo };
+        }
+      }
+      return { current, dailyMap };
+    } catch { return null; }
+  }
+
   /* == ECMWF SEAS5 seizoenscontext (ensemble-middel, 90 dagen) == */
   async function fetchSeasonal(lat, lon) {
     const url = `https://seasonal-api.open-meteo.com/v1/seasonal?latitude=${lat}&longitude=${lon}` +
@@ -427,5 +524,6 @@
     jfetch, wasFromCache, geocodeSearch, reverseGeocode, ipLocate, gpsLocate,
     OM_MODELS, fetchOmModel, fetchMetNo, fetchHourly, fetchMinutely15, fetchAirQuality,
     fetchArchive, fetchPastActuals, fetchWarnings, fetchRadarFrames, fetchCirculation, fetchSeasonal,
+    fetchTeleconnection, parseTeleDaily, parseOni,
   };
 })();

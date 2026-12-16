@@ -9,6 +9,17 @@ const UPSTREAM = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-";
 const FEED_RE = /^[a-z]{2,16}$/;
 const CACHE_TTL = 300; // seconden
 
+/* NOAA/PSL teleconnectie-indexen (ruwe ASCII-tekst, geen CORS upstream).
+   Dagelijks: NAO, AO, PNA (NOAA CPC) · maandelijks: ONI (NOAA PSL). */
+const TELE_SETS: Record<string, string> = {
+  nao: "https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.nao.index.b500101.current.ascii",
+  ao: "https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.ao.index.b500101.current.ascii",
+  pna: "https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.pna.index.b500101.current.ascii",
+  oni: "https://psl.noaa.gov/data/correlation/oni.data",
+};
+const TELE_RE = /^[a-z]{3}$/;
+const TELE_TTL = 3600; // 1 uur — indexen verschijnen met enige vertraging
+
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
@@ -127,6 +138,62 @@ export default {
       } catch (e: any) {
         return json({ error: "storage failed" }, 503);
       }
+    }
+
+    /* ── Teleconnectie-indexen (NOAA/PSL, platte tekst) ── */
+    if (req.method === "GET" && url.pathname === "/tele") {
+      const set = (url.searchParams.get("set") || "").toLowerCase();
+      const target = TELE_SETS[set];
+      if (!target || !TELE_RE.test(set)) return json({ error: "invalid set" }, 400);
+      const cache = caches.default;
+      const cacheKey = new Request(target, { method: "GET" });
+      let res = await cache.match(cacheKey);
+      if (!res) {
+        res = await fetch(target, { headers: { "user-agent": "ClimoraWeather/1.0" } });
+        if (res.ok) {
+          const copy = new Response(res.body, res);
+          copy.headers.set("cache-control", `public, max-age=${TELE_TTL}`);
+          await cache.put(cacheKey, copy.clone());
+        }
+      }
+      return new Response(res.body, {
+        status: res.status,
+        headers: { "content-type": "text/plain; charset=utf-8", ...CORS },
+      });
+    }
+
+    /* ── Welkomstpagina voor menselijke bezoekers ── */
+    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "")) {
+      return new Response(
+`<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Climora API</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 8vh auto 0; padding: 0 1.2rem; color: #1d2b3a; background: #eef4f8; line-height: 1.6; }
+section { background: #fff; border-radius: 12px; padding: 1.4rem 1.6rem; box-shadow: 0 2px 10px rgba(20,50,80,.08); }
+code { background: #eef2f6; padding: .1rem .4rem; border-radius: 6px; font-size: .92em; }
+li { margin: .35rem 0; }
+h1 { margin-top: 0; }
+</style>
+</head>
+<body>
+<section>
+<h1>☀️ Climora API</h1>
+<p>Dit is de API-backend van <strong>ClimoraWeather</strong> — de website zelf staat op <a href="https://igthubjnrcnrunnhuygfieucbhwihbrcy.github.io/climora/">igthubjnrcnrunnhuygfieucbhwihbrcy.github.io/climora</a>.</p>
+<h3>Beschikbare endpoints</h3>
+<ul>
+<li><code>GET /warn?feed=&lt;land&gt;</code> — MeteoAlarm-waarschuwingen (bijv. <a href="/warn?feed=netherlands">/warn?feed=netherlands</a>)</li>
+<li><code>GET /brain/snapshot</code> — snapshot van het collectieve brein</li>
+<li><code>POST /brain/donate</code> — opt-in donatie van netwerkgewichten</li>
+</ul>
+<p style="color:#5a6b7d">Geen IP-opslag in eigen code. Donaties zijn opt-in en bevatten alleen anonieme gemiddelde gewichten per klimaatcel.</p>
+</section>
+</body>
+</html>`,
+      { status: 200, headers: { "content-type": "text/html; charset=utf-8", ...CORS } });
     }
 
     return json({ error: "not found" }, 404);

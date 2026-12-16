@@ -312,10 +312,11 @@
     try { await Captain().verifyAndLearn(locKey, loc.lat, loc.lon); weights = Captain().computeWeights(locKey).weights; } catch { /* leren mag nooit breken */ }
     try { Captain().recordPredictions(locKey, state.rawModels || []); } catch { /* negeer */ }
 
-    const [airRes, warningsRes, circRes, seasonRes, archiveRes] = await Promise.allSettled([
+    const [airRes, warningsRes, circRes, teleRes, seasonRes, archiveRes] = await Promise.allSettled([
       API().fetchAirQuality(loc.lat, loc.lon),
       API().fetchWarnings(loc.countryCode),
       API().fetchCirculation(),
+      API().fetchTeleconnection(),
       API().fetchSeasonal(loc.lat, loc.lon),
       API().fetchArchive(loc.lat, loc.lon),
     ]);
@@ -324,6 +325,9 @@
     state.warnings = warningsRes.status === "fulfilled" ? warningsRes.value : [];
     try { showWarningNotifications(); } catch { /* melding mag nooit breken */ }
     state.circulation = circRes.status === "fulfilled" ? circRes.value : null;
+    /* Echte NOAA-teleconnectie-indexen (NAO/AO/ONI) — verrijkt het
+       circulatiepaneel en geeft CAELIA circulatie-matching voor analogen */
+    state.tele = teleRes.status === "fulfilled" ? teleRes.value : null;
     state.seasonal = seasonRes.status === "fulfilled" ? seasonRes.value : null;
 
     let brainArchive = null;
@@ -381,9 +385,29 @@
         try { await window.ClimoraFederate.fetchSnapshot(); } catch { /* offline ok */ }
         try { collective = window.ClimoraFederate.warmFor(loc.lat, loc.lon); } catch { collective = null; }
       }
+      /* Teleconnectie-context meesturen: alleen de archiefdatums + laatste 10
+         dagen, zodat de postMessage-clone klein blijft (worker heeft geen
+         netwerk-API's). */
+      let tele = null;
+      try {
+        const t = state.tele;
+        if (t && t.current) {
+          let dailyMap = null;
+          if (t.dailyMap) {
+            dailyMap = {};
+            const dates = [];
+            if (archive && Array.isArray(archive.time)) dates.push(...archive.time);
+            for (let i = 0; i < 10; i++) {
+              dates.push(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10));
+            }
+            for (const k of dates) if (t.dailyMap[k]) dailyMap[k] = t.dailyMap[k];
+          }
+          tele = { current: t.current, dailyMap };
+        }
+      } catch { tele = null; }
       const payload = {
         lat: loc.lat, lon: loc.lon,
-        daily: state.daily, extended: state.extended, archive, collective,
+        daily: state.daily, extended: state.extended, archive, collective, tele,
       };
       /* Web Worker: de zware training (neuraal + boosting + RNN + AnEn) draait
          off-thread zodat scrollen soepel blijft. Zonder Worker-ondersteuning
@@ -391,7 +415,7 @@
       let w = null;
       try {
         if (typeof Worker === "undefined") { directCaeliaBrain(payload); return; }
-        w = new Worker("js/caelia-worker.js?v=20261216ui22");
+        w = new Worker("js/caelia-worker.js?v=20261216ui25");
         w.onerror = () => { try { w.terminate(); } catch { /* negeer */ } directCaeliaBrain(payload); };
         w.onmessage = (msg) => {
           const d = msg.data || {};
@@ -1239,8 +1263,21 @@
     }).join("");
     const stateKey = c.state === "positief" ? "circ_state_pos" : c.state === "negatief" ? "circ_state_neg" : "circ_state_neu";
     const hintKey = c.state === "positief" ? "circ_hint_pos" : c.state === "negatief" ? "circ_hint_neg" : "circ_hint_neu";
+    /* Echte NOAA-teleconnectie-indexen (NAO/AO 7-daags gemiddeld + ENSO-fase),
+       indien beschikbaar, boven de MSLP-proxybalken (VERBETERPLAN §tele) */
+    let teleHtml = "";
+    try {
+      const tc = state.tele && state.tele.current ? state.tele.current : null;
+      if (tc && tc.nao != null) {
+        const sign = v => (v > 0 ? "+" : "") + v;
+        const ensoKey = tc.ensoPhase === "nina" ? "enso_nina" : tc.ensoPhase === "nino" ? "enso_nino" : "enso_neu";
+        const oniTxt = tc.oni != null ? ` \u00b7 ${I18N().t(ensoKey)} (ONI ${sign(tc.oni)})` : "";
+        teleHtml = `<p class="muted small" style="margin:0 0 6px">${escapeHtml(I18N().t("circ_tele_note", { nao: sign(tc.nao), ao: tc.ao != null ? sign(tc.ao) : "\u2014" }))}${escapeHtml(oniTxt)}</p>`;
+      }
+    } catch { teleHtml = ""; }
     $("circulation-body").innerHTML = `
       <p class="circ-avg">${escapeHtml(I18N().t("circ_state", { s: I18N().t(stateKey), v: c.avg }))}</p>
+      ${teleHtml}
       <div class="circ-bars">${bars}</div>
       <p class="muted small">${escapeHtml(I18N().t(hintKey))}</p>`;
     show("circulation", true);
