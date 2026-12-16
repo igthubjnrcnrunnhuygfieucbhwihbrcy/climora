@@ -2,3 +2,9 @@
 Thumbs.db
 *.log
 node_modules/
+
+# Lokale agent-tooling (Cloudflare skills etc.) — geen productcode
+.agents/
+.claude/
+agent/
+skills-lock.json
