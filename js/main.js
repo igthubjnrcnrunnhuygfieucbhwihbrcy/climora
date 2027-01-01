@@ -157,33 +157,48 @@
     const base = baseModel.daily;
     const nDays = Math.min(16, base.time.length);
     const daily = [];
+    const atDate = (m, field, date) => {
+      const d = m.daily;
+      if (!d || !Array.isArray(d.time) || !Array.isArray(d[field])) return null;
+      const index = d.time.indexOf(date);
+      return index < 0 ? null : d[field][index];
+    };
     for (let i = 0; i < nDays; i++) {
       const date = base.time[i];
       const lead = i + 1;
-      const perVar = { tmax: [], tmin: [], precip: [], tmaxAll: [], pressure: [] };
+      const perVar = { tmax: [], tmin: [], precip: [], tmaxAll: [], tmaxP10: [], tmaxP90: [], pressure: [] };
       for (const m of models) {
         const d = m.daily;
-        if (!d || !d.time || d.time[i] !== date) continue;
+        if (!d || !Array.isArray(d.time)) continue;
+        const di = d.time.indexOf(date);
+        if (di < 0) continue;
         const w = weights[m.modelId] || 0.05;
-        if (d.temperature_2m_max[i] != null) {
-          perVar.tmax.push([d.temperature_2m_max[i] - Captain().getBias(m.modelId, lead, "tmax"), w]);
-          perVar.tmaxAll.push(d.temperature_2m_max[i]);
+        if (d.temperature_2m_max && d.temperature_2m_max[di] != null) {
+          perVar.tmax.push([d.temperature_2m_max[di] - Captain().getBias(m.modelId, lead, "tmax"), w]);
+          perVar.tmaxAll.push(d.temperature_2m_max[di]);
+          const low = d.temperature_2m_max_p10 && d.temperature_2m_max_p10[di];
+          const high = d.temperature_2m_max_p90 && d.temperature_2m_max_p90[di];
+          if (low != null) perVar.tmaxP10.push(low - Captain().getBias(m.modelId, lead, "tmax"));
+          if (high != null) perVar.tmaxP90.push(high - Captain().getBias(m.modelId, lead, "tmax"));
         }
-        if (d.temperature_2m_min[i] != null) perVar.tmin.push([d.temperature_2m_min[i] - Captain().getBias(m.modelId, lead, "tmin"), w]);
-        if (d.precipitation_sum[i] != null) perVar.precip.push([Math.max(0, d.precipitation_sum[i] - Captain().getBias(m.modelId, lead, "precip")), w]);
+        if (d.temperature_2m_min && d.temperature_2m_min[di] != null) perVar.tmin.push([d.temperature_2m_min[di] - Captain().getBias(m.modelId, lead, "tmin"), w]);
+        if (d.precipitation_sum && d.precipitation_sum[di] != null) perVar.precip.push([Math.max(0, d.precipitation_sum[di] - Captain().getBias(m.modelId, lead, "precip")), w]);
         const pressureArr = d.pressure_msl_mean || d.pressure_msl;
-        if (pressureArr && pressureArr[i] != null) perVar.pressure.push(pressureArr[i]);
+        if (pressureArr && pressureArr[di] != null) perVar.pressure.push(pressureArr[di]);
       }
       const tmax = wmean(perVar.tmax);
       const tminRaw = wmean(perVar.tmin);
       const spreadLo = pct(perVar.tmaxAll, 0.1);
       const spreadHi = pct(perVar.tmaxAll, 0.9);
+      const ensembleLo = pct(perVar.tmaxP10, 0.1);
+      const ensembleHi = pct(perVar.tmaxP90, 0.9);
       /* Fysische consistentie: tmin kan nooit boven tmax uitkomen, ook niet
          na biascorrectie. Klemmen zonder kunstmatig dagverschil af te dwingen. */
       const tmin = tmax != null && tminRaw != null ? Math.min(tminRaw, tmax) : tminRaw;
       /* Onzekerheid: de modelspreiding mag nooit smaller zijn dan de
          historisch gemeten ensemble-fout per lead-bucket. */
-      let bandLo = spreadLo, bandHi = spreadHi;
+      let bandLo = ensembleLo != null ? (spreadLo == null ? ensembleLo : Math.min(spreadLo, ensembleLo)) : spreadLo;
+      let bandHi = ensembleHi != null ? (spreadHi == null ? ensembleHi : Math.max(spreadHi, ensembleHi)) : spreadHi;
       const cal = tmax != null ? Captain().getEnsembleBand(lead) : null;
       if (cal) {
         bandLo = bandLo == null ? tmax + cal.p10 : Math.min(bandLo, tmax + cal.p10);
@@ -195,10 +210,13 @@
         tmaxP10: tmax != null && bandLo != null ? Math.round(Math.min(tmax, bandLo) * 10) / 10 : null,
         tmaxP90: tmax != null && bandHi != null ? Math.round(Math.max(tmax, bandHi) * 10) / 10 : null,
         precip: wmean(perVar.precip),
-        precipProb: pct(models.map(m => m.daily && m.daily.precipitation_probability_max ? m.daily.precipitation_probability_max[i] : null), 0.5),
-        wind: wmean(models.map(m => m.daily && m.daily.wind_speed_10m_max ? [m.daily.wind_speed_10m_max[i], weights[m.modelId] || 0.05] : null).filter(Boolean)),
-        windDir: pct(models.map(m => m.daily && m.daily.wind_direction_10m_dominant ? m.daily.wind_direction_10m_dominant[i] : null), 0.5),
-        code: (() => { const c = pct(models.map(m => m.daily && m.daily.weather_code ? m.daily.weather_code[i] : null), 0.5); return c == null ? 3 : Math.round(c); })(),
+        precipProb: pct(models.map(m => atDate(m, "precipitation_probability_max", date)), 0.5),
+        wind: wmean(models.map(m => {
+          const value = atDate(m, "wind_speed_10m_max", date);
+          return value == null ? null : [value, weights[m.modelId] || 0.05];
+        }).filter(Boolean)),
+        windDir: pct(models.map(m => atDate(m, "wind_direction_10m_dominant", date)), 0.5),
+        code: (() => { const c = pct(models.map(m => atDate(m, "weather_code", date)), 0.5); return c == null ? 3 : Math.round(c); })(),
         pressure: wmean(perVar.pressure.map(p => [p, 1])),
         sunrise: base.sunrise ? base.sunrise[i] : null,
         sunset: base.sunset ? base.sunset[i] : null,
@@ -242,12 +260,14 @@
     /* NWS is een onafhankelijke bron maar dekt alleen de Verenigde Staten;
        elders overslaan we de call in plaats van een fout te tonen. */
     const isUS = loc.countryCode === "US" || /united states|^\s*us(a)?\s*$/i.test(loc.country || "");
-    const [modelsRes, metNoRes, nwsRes, min15Res, hourlyRes] = await Promise.allSettled([
+    const [modelsRes, metNoRes, nwsRes, min15Res, hourlyRes, geoSphereDailyRes, geoSphereNowcastRes] = await Promise.allSettled([
       Promise.allSettled(API().OM_MODELS.map(m => API().fetchOmModel(loc.lat, loc.lon, m.id))),
       API().fetchMetNo(loc.lat, loc.lon),
       isUS ? API().fetchNws(loc.lat, loc.lon) : Promise.resolve(null),
       API().fetchMinutely15(loc.lat, loc.lon),
       API().fetchHourly(loc.lat, loc.lon),
+      API().fetchGeoSphere(loc.lat, loc.lon),
+      API().fetchGeoSphereNowcast(loc.lat, loc.lon),
     ]);
     if (token !== state.locToken) return;
 
@@ -277,6 +297,11 @@
       models.push({ modelId: "nws_api", name: "NWS (VS)", daily: nwsRes.value.daily });
       sourcesOk.add("NWS (VS)");
     } else if (isUS) sourcesFail.add("NWS (VS)");
+    if (geoSphereDailyRes.status === "fulfilled" && geoSphereDailyRes.value) {
+      const geo = geoSphereDailyRes.value;
+      models.push({ modelId: geo.modelId, name: geo.name, daily: geo.daily, utcOffsetSeconds: geo.utcOffsetSeconds });
+      sourcesOk.add(geo.name);
+    } else if (API().geoSphereDailySupported(loc.lat, loc.lon)) sourcesFail.add("GeoSphere Austria");
     state.sourcesOk = [...sourcesOk];
     state.sourcesFail = [...sourcesFail];
 
@@ -289,7 +314,9 @@
     state.rawModels = models;
     state.utcOffsetSeconds = (models.find(m => m.utcOffsetSeconds != null) || {}).utcOffsetSeconds || 0;
     buildDaily(models, weights);
-    state.min15 = min15Res.status === "fulfilled" ? min15Res.value : [];
+    const openMeteoMin15 = min15Res.status === "fulfilled" && Array.isArray(min15Res.value) ? min15Res.value : [];
+    const geoSphereMin15 = geoSphereNowcastRes.status === "fulfilled" && Array.isArray(geoSphereNowcastRes.value) ? geoSphereNowcastRes.value : [];
+    state.min15 = openMeteoMin15.length ? openMeteoMin15 : geoSphereMin15;
     state.hourly = hourlyRes.status === "fulfilled" ? hourlyRes.value : [];
     state.air = null;
     state.warnings = [];

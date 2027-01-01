@@ -1,6 +1,6 @@
 /* ClimoraWeather — API-laag: alle bronnen zijn sleutelloos (gratis).
  * Bronnen: Open-Meteo (forecast/ensemble/archief/air-quality/geocoding),
- * MET Norway, NWS (Verenigde Staten), BigDataCloud, geojs.io, RainViewer, MeteoAlarm (via CORS-proxy). */
+ * MET Norway, NWS (Verenigde Staten), GeoSphere Austria, BigDataCloud, geojs.io, RainViewer, MeteoAlarm (via CORS-proxy). */
 (function () {
   "use strict";
 
@@ -215,6 +215,234 @@
       daily.pressure_msl.push(pN ? Math.round(pSum / pN) : null);
     }
     return { modelId: "metno_api", name: "MET Norway", daily };
+  }
+
+  const GEOSPHERE_FORECAST_API = "https://dataset.api.hub.geosphere.at/v1/timeseries/forecast/";
+  const GEOSPHERE_DAILY_BBOX = [43.002, 5.0317, 51.498, 22.5682];
+  const GEOSPHERE_NOWCAST_BBOX = [45.5028835, 8.0981337, 49.4781757, 17.7422704];
+  const GEOSPHERE_DAILY_PARAMETERS = [
+    "2t_p50", "2t_p10", "2t_p90", "tp_p50", "tp_p10", "tp_p90", "sf_p50",
+    "10u_p50", "10v_p50", "10fg_p50", "msl_p50", "tcc_p50", "2r_p50", "sund_p50", "cape_p50",
+  ].join(",");
+
+  function geoSphereInBBox(lat, lon, bbox) {
+    return Number.isFinite(lat) && Number.isFinite(lon) &&
+      lat >= bbox[0] && lat <= bbox[2] && lon >= bbox[1] && lon <= bbox[3];
+  }
+
+  function geoSphereDailySupported(lat, lon) {
+    return geoSphereInBBox(lat, lon, GEOSPHERE_DAILY_BBOX);
+  }
+
+  function geoSphereNowcastSupported(lat, lon) {
+    return geoSphereInBBox(lat, lon, GEOSPHERE_NOWCAST_BBOX);
+  }
+
+  async function geoSphereOffset(lat, lon, supplied) {
+    if (Number.isFinite(supplied)) return supplied;
+    try {
+      const d = await jfetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&timezone=auto&forecast_days=1&daily=temperature_2m_max`);
+      return d && Number.isFinite(d.utc_offset_seconds) ? d.utc_offset_seconds : 0;
+    } catch { return 0; }
+  }
+
+  function geoSphereParameters(data) {
+    const feature = data && data.features && data.features[0];
+    const parameters = feature && feature.properties && feature.properties.parameters;
+    return parameters && typeof parameters === "object" ? parameters : {};
+  }
+
+  function geoSphereValues(parameters, name) {
+    const parameter = parameters[name];
+    return parameter && Array.isArray(parameter.data) ? parameter.data : [];
+  }
+
+  function geoSphereFinite(values) {
+    return values.filter(v => Number.isFinite(v));
+  }
+
+  function geoSphereMax(values) {
+    const valid = geoSphereFinite(values);
+    return valid.length ? Math.max(...valid) : null;
+  }
+
+  function geoSphereMin(values) {
+    const valid = geoSphereFinite(values);
+    return valid.length ? Math.min(...valid) : null;
+  }
+
+  function geoSphereMean(values) {
+    const valid = geoSphereFinite(values);
+    return valid.length ? valid.reduce((sum, v) => sum + v, 0) / valid.length : null;
+  }
+
+  function geoSphereSum(values) {
+    const valid = geoSphereFinite(values);
+    return valid.length ? valid.reduce((sum, v) => sum + v, 0) : null;
+  }
+
+  function geoSphereRound(value, digits) {
+    if (!Number.isFinite(value)) return null;
+    const factor = Math.pow(10, digits == null ? 1 : digits);
+    return Math.round(value * factor) / factor;
+  }
+
+  function geoSphereWeatherCode(precip, snow, cloud, cape, tmax) {
+    const rain = Number.isFinite(precip) ? precip : 0;
+    const snowfall = Number.isFinite(snow) ? snow : 0;
+    if (snowfall > 0 || (rain > 0 && Number.isFinite(tmax) && tmax <= 1)) return rain >= 5 ? 75 : 71;
+    if (rain > 0) {
+      if (Number.isFinite(cape) && cape >= 1000) return rain >= 10 ? 96 : 95;
+      if (rain >= 10) return 82;
+      if (rain >= 2) return 81;
+      return 80;
+    }
+    if (!Number.isFinite(cloud)) return 3;
+    if (cloud >= 80) return 3;
+    if (cloud >= 40) return 2;
+    return cloud < 20 ? 0 : 1;
+  }
+
+  function parseGeoSphereDaily(data, offset) {
+    offset = Number.isFinite(offset) ? offset : 0;
+    const timestamps = data && data.timestamps;
+    const parameters = geoSphereParameters(data);
+    if (!Array.isArray(timestamps) || !timestamps.length || !geoSphereValues(parameters, "2t_p50").length) return null;
+    const groups = new Map();
+    for (let i = 0; i < timestamps.length; i++) {
+      const epoch = Date.parse(timestamps[i]);
+      if (!Number.isFinite(epoch)) continue;
+      const local = new Date(epoch + offset * 1000);
+      const date = local.toISOString().slice(0, 10);
+      if (!groups.has(date)) groups.set(date, []);
+      groups.get(date).push(i);
+    }
+    const dates = [...groups.keys()].sort().slice(0, 16);
+    const daily = {
+      time: dates,
+      temperature_2m_max: [], temperature_2m_min: [],
+      apparent_temperature_max: [], apparent_temperature_min: [],
+      temperature_2m_max_p10: [], temperature_2m_max_p90: [],
+      temperature_2m_min_p10: [], temperature_2m_min_p90: [],
+      precipitation_sum: [], precipitation_sum_p10: [], precipitation_sum_p90: [],
+      precipitation_probability_max: [], wind_speed_10m_max: [], wind_gusts_10m_max: [],
+      wind_direction_10m_dominant: [], weather_code: [], pressure_msl_mean: [],
+      relative_humidity_2m_mean: [], cloud_cover_mean: [], sunshine_duration: [],
+    };
+    const valuesAt = (name, indexes) => indexes.map(i => {
+      const values = geoSphereValues(parameters, name);
+      return values[i];
+    });
+    for (const date of dates) {
+      const indexes = groups.get(date);
+      const t50 = valuesAt("2t_p50", indexes);
+      const t10 = valuesAt("2t_p10", indexes);
+      const t90 = valuesAt("2t_p90", indexes);
+      const tp50 = valuesAt("tp_p50", indexes);
+      const tp10 = valuesAt("tp_p10", indexes);
+      const tp90 = valuesAt("tp_p90", indexes);
+      const snow = valuesAt("sf_p50", indexes);
+      const u = valuesAt("10u_p50", indexes);
+      const v = valuesAt("10v_p50", indexes);
+      const gust = valuesAt("10fg_p50", indexes);
+      const pressure = valuesAt("msl_p50", indexes);
+      const cloud = valuesAt("tcc_p50", indexes);
+      const humidity = valuesAt("2r_p50", indexes);
+      const sunshine = valuesAt("sund_p50", indexes);
+      const cape = valuesAt("cape_p50", indexes);
+      const speeds = indexes.map((_, i) => Number.isFinite(u[i]) && Number.isFinite(v[i]) ? Math.sqrt(u[i] * u[i] + v[i] * v[i]) : null);
+      let east = 0, north = 0, directionCount = 0;
+      for (let i = 0; i < indexes.length; i++) {
+        if (!Number.isFinite(u[i]) || !Number.isFinite(v[i])) continue;
+        east -= u[i];
+        north -= v[i];
+        directionCount++;
+      }
+      const tmax = geoSphereMax(t50);
+      const precip = geoSphereSum(tp50);
+      const snowfall = geoSphereSum(snow);
+      const cloudMean = geoSphereMean(cloud);
+      const pressureMean = geoSphereMean(pressure);
+      const capeMax = geoSphereMax(cape);
+      daily.temperature_2m_max.push(geoSphereRound(tmax));
+      daily.temperature_2m_min.push(geoSphereRound(geoSphereMin(t50)));
+      daily.apparent_temperature_max.push(null);
+      daily.apparent_temperature_min.push(null);
+      daily.temperature_2m_max_p10.push(geoSphereRound(geoSphereMax(t10)));
+      daily.temperature_2m_max_p90.push(geoSphereRound(geoSphereMax(t90)));
+      daily.temperature_2m_min_p10.push(geoSphereRound(geoSphereMin(t10)));
+      daily.temperature_2m_min_p90.push(geoSphereRound(geoSphereMin(t90)));
+      daily.precipitation_sum.push(geoSphereRound(precip));
+      daily.precipitation_sum_p10.push(geoSphereRound(geoSphereSum(tp10)));
+      daily.precipitation_sum_p90.push(geoSphereRound(geoSphereSum(tp90)));
+      daily.precipitation_probability_max.push(null);
+      daily.wind_speed_10m_max.push(geoSphereRound(geoSphereMax(speeds)));
+      daily.wind_gusts_10m_max.push(geoSphereRound(geoSphereMax(gust)));
+      daily.wind_direction_10m_dominant.push(directionCount ? geoSphereRound((Math.atan2(east, north) * 180 / Math.PI + 360) % 360) : null);
+      daily.weather_code.push(geoSphereWeatherCode(precip, snowfall, cloudMean, capeMax, tmax));
+      daily.pressure_msl_mean.push(geoSphereRound(pressureMean == null ? null : pressureMean / 100));
+      daily.relative_humidity_2m_mean.push(geoSphereRound(geoSphereMean(humidity)));
+      daily.cloud_cover_mean.push(geoSphereRound(cloudMean));
+      daily.sunshine_duration.push(geoSphereRound(geoSphereSum(sunshine)));
+    }
+    return { modelId: "geosphere_ensemble", name: "GeoSphere Austria", daily, utcOffsetSeconds: offset, referenceTime: data.reference_time || null };
+  }
+
+  async function fetchGeoSphere(lat, lon, utcOffsetSeconds) {
+    if (!geoSphereDailySupported(lat, lon)) return null;
+    try {
+      const offset = await geoSphereOffset(lat, lon, utcOffsetSeconds);
+      const url = `${GEOSPHERE_FORECAST_API}ensemble-v2-1h-1km?lat_lon=${lat.toFixed(4)},${lon.toFixed(4)}&parameters=${GEOSPHERE_DAILY_PARAMETERS}&output_format=geojson`;
+      const data = await jfetch(url);
+      return parseGeoSphereDaily(data, offset);
+    } catch { return null; }
+  }
+
+  function parseGeoSphereNowcast(data, offset) {
+    offset = Number.isFinite(offset) ? offset : 0;
+    const timestamps = data && data.timestamps;
+    const parameters = geoSphereParameters(data);
+    if (!Array.isArray(timestamps) || !timestamps.length) return [];
+    const valuesAt = (name, i) => geoSphereValues(parameters, name)[i];
+    const out = [];
+    const now = Date.now();
+    for (let i = 0; i < timestamps.length; i++) {
+      const epoch = Date.parse(timestamps[i]);
+      if (!Number.isFinite(epoch) || epoch < now - 900000) continue;
+      const local = new Date(epoch + offset * 1000);
+      const iso = local.toISOString();
+      const temp = valuesAt("t2m", i);
+      const precip = valuesAt("rr", i);
+      out.push({
+        time: timestamps[i], date: iso.slice(0, 10), timeLabel: iso.slice(11, 16),
+        minutes: local.getUTCHours() * 60 + local.getUTCMinutes(),
+        temp: Number.isFinite(temp) ? temp : null,
+        feelsLike: null,
+        code: Number.isFinite(precip) && precip > 0 ? (Number.isFinite(temp) && temp <= 1 ? 71 : 63) : 3,
+        precip: Number.isFinite(precip) ? precip : null,
+        precipProb: null,
+        wind: Number.isFinite(valuesAt("ff", i)) ? valuesAt("ff", i) : null,
+        gusts: Number.isFinite(valuesAt("fx", i)) ? valuesAt("fx", i) : null,
+        humidity: Number.isFinite(valuesAt("rh2m", i)) ? valuesAt("rh2m", i) : null,
+        cloud: null,
+        windDir: Number.isFinite(valuesAt("dd", i)) ? valuesAt("dd", i) : null,
+        visibility: null,
+        pressure: null,
+        isDay: null,
+      });
+      if (out.length >= 48) break;
+    }
+    return out;
+  }
+
+  async function fetchGeoSphereNowcast(lat, lon, utcOffsetSeconds) {
+    if (!geoSphereNowcastSupported(lat, lon)) return [];
+    try {
+      const offset = await geoSphereOffset(lat, lon, utcOffsetSeconds);
+      const url = `${GEOSPHERE_FORECAST_API}nowcast-v1-15min-1km?lat_lon=${lat.toFixed(4)},${lon.toFixed(4)}&parameters=dd,ff,fx,rh2m,rr,t2m&output_format=geojson`;
+      const data = await jfetch(url);
+      return parseGeoSphereNowcast(data, offset);
+    } catch { return []; }
   }
 
   /* ── 15-minuten-nowcast (voor RainNowcast) ─────────── */
@@ -598,6 +826,8 @@
   window.ClimoraAPI = {
     jfetch, wasFromCache, geocodeSearch, reverseGeocode, ipLocate, gpsLocate,
     OM_MODELS, fetchOmModel, fetchMetNo, fetchNws, fetchHourly, fetchMinutely15, fetchAirQuality,
+    fetchGeoSphere, fetchGeoSphereNowcast, geoSphereDailySupported, geoSphereNowcastSupported,
+    parseGeoSphereDaily, parseGeoSphereNowcast,
     fetchArchive, fetchPastActuals, fetchWarnings, fetchRadarFrames, fetchCirculation, fetchSeasonal,
     fetchTeleconnection, parseTeleDaily, parseOni,
   };

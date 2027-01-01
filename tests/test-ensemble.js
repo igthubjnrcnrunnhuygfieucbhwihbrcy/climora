@@ -48,6 +48,10 @@ check("GEM (Canada) zit in het ensemble", () => {
   assert.ok(models.some(m => m.id === "gem_global"));
 });
 
+check("GeoSphere is bekend bij Captain met een eigen naam", () => {
+  assert.equal(captain.MODEL_NAMES.geosphere_ensemble, "GeoSphere Austria");
+});
+
 check("computeWeights zonder leerdata geeft de defaults", () => {
   const { weights, learned } = captain.computeWeights("test,lok");
   assert.equal(learned, false);

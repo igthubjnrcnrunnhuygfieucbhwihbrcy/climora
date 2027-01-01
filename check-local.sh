@@ -54,6 +54,7 @@ if command -v node >/dev/null 2>&1; then
   if ! node tests/test-calibration.js; then FAIL=1; fi
   if ! node tests/test-physical.js; then FAIL=1; fi
   if ! node tests/test-nws.js; then FAIL=1; fi
+  if ! node tests/test-geosphere.js; then FAIL=1; fi
   if ! node tests/test-ensemble.js; then FAIL=1; fi
   if node -e '
     global.window = global;

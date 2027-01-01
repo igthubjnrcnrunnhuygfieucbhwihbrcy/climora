@@ -19,6 +19,7 @@
     ecmwf_ifs025: "ECMWF IFS", icon_seamless: "DWD ICON", gfs_seamless: "NOAA GFS",
     metno_seamless: "MET Norway", knmi_seamless: "KNMI HARMONIE", meteofrance_seamless: "Météo-France",
     ukmo_seamless: "UK Met Office", jma_seamless: "JMA (Japan)", gem_global: "GEM (Canada)", metno_api: "MET Norway",
+    geosphere_ensemble: "GeoSphere Austria",
   };
 
   function load(key, fallback) {
