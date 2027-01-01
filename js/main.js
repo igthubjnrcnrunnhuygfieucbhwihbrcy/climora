@@ -175,13 +175,25 @@
         if (pressureArr && pressureArr[i] != null) perVar.pressure.push(pressureArr[i]);
       }
       const tmax = wmean(perVar.tmax);
+      const tminRaw = wmean(perVar.tmin);
       const spreadLo = pct(perVar.tmaxAll, 0.1);
       const spreadHi = pct(perVar.tmaxAll, 0.9);
+      /* Fysische consistentie: tmin kan nooit boven tmax uitkomen, ook niet
+         na biascorrectie. Klemmen zonder kunstmatig dagverschil af te dwingen. */
+      const tmin = tmax != null && tminRaw != null ? Math.min(tminRaw, tmax) : tminRaw;
+      /* Onzekerheid: de modelspreiding mag nooit smaller zijn dan de
+         historisch gemeten ensemble-fout per lead-bucket. */
+      let bandLo = spreadLo, bandHi = spreadHi;
+      const cal = tmax != null ? Captain().getEnsembleBand(lead) : null;
+      if (cal) {
+        bandLo = bandLo == null ? tmax + cal.p10 : Math.min(bandLo, tmax + cal.p10);
+        bandHi = bandHi == null ? tmax + cal.p90 : Math.max(bandHi, tmax + cal.p90);
+      }
       daily.push({
         date,
-        tmax, tmin: wmean(perVar.tmin),
-        tmaxP10: tmax != null && spreadLo != null ? Math.round(Math.min(tmax, spreadLo) * 10) / 10 : null,
-        tmaxP90: tmax != null && spreadHi != null ? Math.round(Math.max(tmax, spreadHi) * 10) / 10 : null,
+        tmax, tmin,
+        tmaxP10: tmax != null && bandLo != null ? Math.round(Math.min(tmax, bandLo) * 10) / 10 : null,
+        tmaxP90: tmax != null && bandHi != null ? Math.round(Math.max(tmax, bandHi) * 10) / 10 : null,
         precip: wmean(perVar.precip),
         precipProb: pct(models.map(m => m.daily && m.daily.precipitation_probability_max ? m.daily.precipitation_probability_max[i] : null), 0.5),
         wind: wmean(models.map(m => m.daily && m.daily.wind_speed_10m_max ? [m.daily.wind_speed_10m_max[i], weights[m.modelId] || 0.05] : null).filter(Boolean)),

@@ -230,14 +230,35 @@
   }
 
   /* ── 3. Bias-correctie per model/variabele/lead-time ─ */
+  function seedBias(model, bucket, v) {
+    const seed = window.ClimoraCalibrationSeed;
+    const e = seed && seed.models && seed.models[model] && seed.models[model][bucket] && seed.models[model][bucket][v];
+    if (!e || e.n < 3) return 0;
+    return e.bias * (e.n / (e.n + 3));
+  }
+
   function getBias(model, lead, v) {
     const memory = load(KEY_MEMORY, {});
     const bucket = lead <= 3 ? "1-3" : lead <= 7 ? "4-7" : "8-16";
     const m = memory[`${model}|${v}|${bucket}`];
-    if (!m || m.n < 3) return 0;
-    const meanErr = m.sumErr / m.n;
-    const shrink = m.n / (m.n + 3);
-    return meanErr * shrink;
+    if (m && m.n >= 3) {
+      const meanErr = m.sumErr / m.n;
+      const shrink = m.n / (m.n + 3);
+      return meanErr * shrink;
+    }
+    /* Zonder eigen verificaties start de Captain vanuit de geaggregeerde
+       startkalibratie in plaats van bij nul. */
+    return seedBias(model, bucket, v);
+  }
+
+  /* Historisch gemeten ensemble-fout per lead-bucket: ondergrens voor de
+    -onzekerheidsband (conformal-achtige dekking). */
+  function getEnsembleBand(lead) {
+    const seed = window.ClimoraCalibrationSeed;
+    const bucket = lead <= 3 ? "1-3" : lead <= 7 ? "4-7" : lead <= 16 ? "8-16" : null;
+    const e = bucket && seed && seed.ensemble ? seed.ensemble[bucket] : null;
+    if (!e || e.n < 20 || e.p10 == null || e.p90 == null) return null;
+    return { p10: e.p10, p90: e.p90, bucket };
   }
 
   function hasLearning() {
@@ -631,7 +652,7 @@
     return { ...meta, pendingSamples: n, minSamples: DEV_MIN_SAMPLES, trained: !!meta.trained && n >= DEV_MIN_SAMPLES };
   }
   window.ClimoraCaptain = {
-    recordPredictions, verifyAndLearn, getBias, hasLearning,
+    recordPredictions, verifyAndLearn, getBias, getEnsembleBand, hasLearning,
     computeWeights, getInsights, getStats, MODEL_NAMES, DEFAULT_WEIGHTS,
     getQ, trainDeviceAI, addDeviceSample, applyDeviceAI, getDeviceInfo,
     getScoreboard, explainForecast, getAccuracyCompare,

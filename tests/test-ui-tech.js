@@ -43,12 +43,14 @@ context.window = context;
 context.matchMedia = () => ({ matches: false });
 vm.runInContext(read("js/i18n.js").replace("  const LOCALES =", "  window.__strings = STRINGS;\n  const LOCALES ="), context);
 vm.runInContext(read("js/climora-utils.js"), context);
+vm.runInContext(read("js/calibration-seed.js"), context);
+vm.runInContext(read("js/captain.js"), context);
 context.ClimoraIcons = { svg: () => "<svg aria-hidden=\"true\"></svg>" };
 context.ClimoraRadar = { init: () => {} };
 context.ClimoraChart = { drawTempChart: () => {} };
 const main = read("js/main.js");
 const testOnlyMain = main.slice(0, main.indexOf("  boot().catch")) +
-  "  window.__ui = { state, renderHome, renderOverview, renderHours24, renderWeek, renderStaticTexts, renderFavs, renderNowcast, computeDryUntil, rainSentence, wmean };\n})();";
+  "  window.__ui = { state, renderHome, renderOverview, renderHours24, renderWeek, renderStaticTexts, renderFavs, renderNowcast, computeDryUntil, rainSentence, wmean, buildDaily };\n})();";
 vm.runInContext(testOnlyMain, context);
 const ui = context.__ui;
 ui.state.location = { name: "Enschede", countryCode: "NL", lat: 52.22, lon: 6.89 };
@@ -102,6 +104,26 @@ check("toekomstige 15-minutentemperatuur vervangt geen actuele uurmeting", () =>
 check("gewogen gemiddelden negeren onbekende wind zonder nul te verzinnen", () => {
   assert.equal(ui.wmean([[null, 1], [10, 1]]), 10);
   assert.equal(ui.wmean([[null, 1]]), null);
+});
+const mkDayModel = (id, tmax, tmin) => ({ modelId: id, daily: {
+  time: ["2026-06-01"], temperature_2m_max: [tmax], temperature_2m_min: [tmin],
+  precipitation_sum: [0], wind_speed_10m_max: [10], weather_code: [2],
+  precipitation_probability_max: [20], sunrise: ["2026-06-01T05:00"], sunset: ["2026-06-01T21:00"] } });
+check("dag 0-16 output houdt tmin<=tmax ook na biascorrectie", () => {
+  storage.set("climora_captainmemory", JSON.stringify({ "m1|tmin|1-3": { n: 10, sumErr: -50 } }));
+  ui.buildDaily([mkDayModel("m1", 10, 9), mkDayModel("m2", 12, 10)], { m1: 0.5, m2: 0.5 });
+  const d = ui.state.daily[0];
+  assert.ok(d.tmin <= d.tmax, `tmin ${d.tmin} > tmax ${d.tmax}`);
+  assert.ok(d.tmaxP10 <= d.tmax && d.tmax <= d.tmaxP90, "band moet tmax bevatten");
+  storage.set("climora_captainmemory", "{}");
+});
+check("onzekerheidsband is minimaal de historisch gemeten ensemble-fout", () => {
+  ui.buildDaily([mkDayModel("m1", 10, 9), mkDayModel("m2", 12, 10)], { m1: 0.5, m2: 0.5 });
+  const d = ui.state.daily[0];
+  const band = context.ClimoraCaptain.getEnsembleBand(1);
+  assert.ok(band, "ensemble-band ontbreekt");
+  assert.ok(d.tmaxP10 <= d.tmax + band.p10 + 1e-9, `P10 ${d.tmaxP10} moet <= ${d.tmax + band.p10}`);
+  assert.ok(d.tmaxP90 >= d.tmax + band.p90 - 1e-9, `P90 ${d.tmaxP90} moet >= ${d.tmax + band.p90}`);
 });
 check("Fahrenheit-grafiek, uurknoppen en nowcast gebruiken dezelfde eenheden", () => {
   ui.state.units = context.ClimoraI18N.unitsForCountry("US");

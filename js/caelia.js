@@ -200,7 +200,7 @@
       /* Deterministische variatie (realistische dag-tot-dag beweging) */
       const jitterT = (rng() - 0.5) * 2 * Math.max(1.2, (prof.tmaxStd || 2.5) * 0.55) * horizonDecay;
       tmax += jitterT;
-      tmin = Math.min(tmin + (rng() - 0.5) * 2 * Math.max(1.0, (prof.tminStd || 2.2) * 0.5) * horizonDecay, tmax - 1.5);
+      tmin = Math.min(tmin + (rng() - 0.5) * 2 * Math.max(1.0, (prof.tminStd || 2.2) * 0.5) * horizonDecay, tmax);
 
       /* Neerslag: regime-factor op klimatologische kans, gamma-achtige hoeveelheid */
       const precipProb = clamp(prof.precipProb * regime.precipF, 0.05, 0.95);
@@ -255,8 +255,16 @@
         const doy2 = Math.min(365, dayOfYear(new Date(days[i].date + "T12:00:00Z")));
         const prof2 = climateProfile[doy2];
         if (!prof2) continue;
+        const oldTmax = days[i].tmax, oldTmin = days[i].tmin;
         days[i].tmax = Math.round((days[i].tmax * (1 - w) + (prof2.tmaxMean + anomMax * decay) * w) * 10) / 10;
-        days[i].tmin = Math.round((days[i].tmin * (1 - w) + (prof2.tminMean + anomMin * decay) * w) * 10) / 10;
+        days[i].tmin = Math.min(Math.round((days[i].tmin * (1 - w) + (prof2.tminMean + anomMin * decay) * w) * 10) / 10, days[i].tmax);
+        /* Bands mezzuiven met de aangepaste temperatures, anders kan de band
+           de nieuwe tmax niet meer bevatten. */
+        const dMax = days[i].tmax - oldTmax, dMin = days[i].tmin - oldTmin;
+        days[i].tmaxP10 = Math.round((days[i].tmaxP10 + dMax) * 10) / 10;
+        days[i].tmaxP90 = Math.round((days[i].tmaxP90 + dMax) * 10) / 10;
+        days[i].tminP10 = Math.round((days[i].tminP10 + dMin) * 10) / 10;
+        days[i].tminP90 = Math.round((days[i].tminP90 + dMin) * 10) / 10;
         const lastProb = last.precipProb != null ? last.precipProb : days[i].precipProb;
         days[i].precipProb = Math.round(clamp(days[i].precipProb * (1 - w * 0.5) + lastProb * w * 0.5, 5, 95));
       }

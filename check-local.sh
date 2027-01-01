@@ -29,7 +29,7 @@ trap 'kill $SRV 2>/dev/null' EXIT
 sleep 1
 
 paths="docs/VERBETERPLAN.md index.html privacy.html voorwaarden.html css/climora.css css/modern-2027.css css/style.css css/ui-refresh.css css/theme.css css/polish.css css/dashboard-v6.css css/glass-v5.css assets/scenes/clear.jpg assets/scenes/partly.jpg assets/scenes/cloudy.jpg assets/scenes/fog.jpg assets/scenes/drizzle.jpg assets/scenes/rain.jpg assets/scenes/storm.jpg assets/scenes/snow.jpg \
-js/climora-utils.js js/i18n.js js/icons.js js/api.js js/neuralnet.js js/caelia-knowledge.js js/models.js js/slm.js js/vault.js js/health.js js/guardian.js js/federate.js js/captain.js js/caelia.js \
+js/climora-utils.js js/i18n.js js/icons.js js/api.js js/neuralnet.js js/caelia-knowledge.js js/models.js js/slm.js js/vault.js js/health.js js/guardian.js js/federate.js js/calibration-seed.js js/captain.js js/caelia.js \
 js/chart.js js/radar.js js/weather-fx.js js/main.js js/main-design2.js css/climora-v7.css css/design2-plus.css design2/index.html data/collective-brain.json docs/DOMEIN.md docs/BEHEER.md"
 
 python3 - "$PORT" $paths <<'PY' || FAIL=1
@@ -51,6 +51,8 @@ echo "── 3/3 AI-logica (Captain + CAELIA) ───────────�
 if command -v node >/dev/null 2>&1; then
   if ! node tests/test-ui-tech.js; then FAIL=1; fi
   if ! node tests/test-chart-height.js; then FAIL=1; fi
+  if ! node tests/test-calibration.js; then FAIL=1; fi
+  if ! node tests/test-physical.js; then FAIL=1; fi
   if ! node tests/test-ensemble.js; then FAIL=1; fi
   if node -e '
     global.window = global;
