@@ -590,6 +590,7 @@
     /* Weericoon + dynamische hemel-achtergrond (kleurveld per weertype) */
     $("hero-icon").innerHTML = window.ClimoraIcons.svg(heroCode, dayNow);
     $("hero-card").className = "hero-card " + skyClass(heroCode, dayNow);
+    if (window.ClimoraWeatherFX) window.ClimoraWeatherFX.setScene(heroCode, dayNow);
 
     /* Snelle chips: max/min, vochtigheid, wind */
     const chips = [];
@@ -665,6 +666,7 @@
     $("hero-desc").textContent = I18N().weatherLabel(code);
     $("hero-icon").innerHTML = window.ClimoraIcons.svg(code, isDay);
     $("hero-card").className = "hero-card " + skyClass(code, isDay);
+    if (window.ClimoraWeatherFX) window.ClimoraWeatherFX.setScene(code, isDay);
     const chips = [];
     if (slot.precipProb != null) chips.push({ icon: "droplet", text: `${Math.round(slot.precipProb)}%` });
     if (slot.wind != null) chips.push({ icon: "wind", text: `${u.wind(slot.wind)} ${u.windUnit}` });
