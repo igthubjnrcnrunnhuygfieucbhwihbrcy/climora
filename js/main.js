@@ -587,14 +587,10 @@
       }
     }
 
-    /* Weericoon + dynamische hemel-achtergrond + scène-landschap */
+    /* Weericoon + dynamische hemel-achtergrond (kleurveld per weertype) */
     $("hero-icon").innerHTML = window.ClimoraIcons.svg(heroCode, dayNow);
     $("hero-card").className = "hero-card " + skyClass(heroCode, dayNow);
-    const scene = $("hero-scene");
-    if (scene) {
-      scene.style.backgroundImage = `url("assets/scenes/${sceneFor(heroCode)}.jpg")`;
-      scene.classList.toggle("scene-night", !dayNow);
-    }
+    if (window.ClimoraWeatherFX) window.ClimoraWeatherFX.setScene(heroCode, dayNow);
 
     /* Snelle chips: max/min, vochtigheid, wind */
     const chips = [];
@@ -634,7 +630,6 @@
 
     /* Time-travel preview actief? Dan blijft die staan na een her-render. */
     if (heroPreview) paintHeroPreview(heroPreview);
-    preloadScenes();
 
     /* Direct zichtbare 60-min neerslagbalkjes (0 ms, vóór Leaflet) */
     renderMiniNowcast();
@@ -647,18 +642,6 @@
     const rise = parse(d0.sunrise), set = parse(d0.sunset);
     if (rise == null || set == null) return nowMin >= 7 * 60 && nowMin < 20 * 60;
     return nowMin >= rise && nowMin < set;
-  }
-
-  /* Weertype -> scène-landschap achter de hero */
-  function sceneFor(code) {
-    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
-    if (code >= 95) return "storm";
-    if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
-    if (code >= 51 && code <= 57) return "drizzle";
-    if (code === 45 || code === 48) return "fog";
-    if (code === 3) return "cloudy";
-    if (code === 1 || code === 2) return "partly";
-    return "clear";
   }
 
   /* ── Time-travel hero: tik op een uur of dag en de hero toont dat moment.
@@ -683,11 +666,7 @@
     $("hero-desc").textContent = I18N().weatherLabel(code);
     $("hero-icon").innerHTML = window.ClimoraIcons.svg(code, isDay);
     $("hero-card").className = "hero-card " + skyClass(code, isDay);
-    const scene = $("hero-scene");
-    if (scene) {
-      scene.style.backgroundImage = `url("assets/scenes/${sceneFor(code)}.jpg")`;
-      scene.classList.toggle("scene-night", !isDay);
-    }
+    if (window.ClimoraWeatherFX) window.ClimoraWeatherFX.setScene(code, isDay);
     const chips = [];
     if (slot.precipProb != null) chips.push({ icon: "droplet", text: `${Math.round(slot.precipProb)}%` });
     if (slot.wind != null) chips.push({ icon: "wind", text: `${u.wind(slot.wind)} ${u.windUnit}` });
@@ -709,24 +688,6 @@
     const live = $("hero-live");
     if (live) { live.classList.remove("back-live"); live.title = ""; live.textContent = "LIVE"; }
     if (wasActive) renderHome();
-  }
-
-  /* Polder-scènes van de komende uren/dagen van tevoren binnenhalen,
-     zodat de hero-preview zonder laadmoment wisselt. */
-  const preloadedScenes = new Set();
-  function preloadScenes() {
-    try {
-      if (typeof Image === "undefined") return; /* testomgeving: preload overslaan */
-      const codes = state.hourly.slice(0, 24).map(s => s.code)
-        .concat(state.daily.slice(0, 7).map(d => d.code))
-        .filter(c => c != null);
-      const scenes = [...new Set(codes.map(sceneFor))].filter(s => !preloadedScenes.has(s));
-      if (!scenes.length) return;
-      scenes.forEach(s => preloadedScenes.add(s));
-      const load = () => { try { scenes.forEach(s => { const img = new Image(); img.src = `assets/scenes/${s}.jpg`; }); } catch { /* negeer */ } };
-      if (window.requestIdleCallback) { window.requestIdleCallback(load, { timeout: 2500 }); return; }
-      setTimeout(load, 1200);
-    } catch { /* preload mag nooit breken */ }
   }
 
   /* Instant boot: laatste bekende weergave direct uit localStorage tonen
@@ -788,11 +749,14 @@
 
   function skyClass(code, day) {
     if (!day) return "sky-night";
-    if (code === 0 || code === 1) return "sky-clear";
-    if (code <= 48) return "sky-cloudy";
-    if (code <= 67 || (code >= 80 && code < 95)) return "sky-rain";
+    if (code === 0) return "sky-clear";
+    if (code === 1 || code === 2) return "sky-partly";
+    if (code === 45 || code === 48) return "sky-fog";
+    if (code === 3) return "sky-cloudy";
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "sky-snow";
     if (code >= 95) return "sky-storm";
-    return "sky-cloudy";
+    if (code >= 51 && code <= 57) return "sky-drizzle";
+    return "sky-rain";
   }
 
   function computeDryUntil() {

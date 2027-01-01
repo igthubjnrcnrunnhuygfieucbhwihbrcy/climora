@@ -1,0 +1,54 @@
+/* ClimoraWeather — Modern 2027-afwerklaag. Laadt na climora.css.
+   Weertype wordt kleur (informatie) in plaats van AI-foto's; de bewegende
+   aurora en de licht-veeg zijn decoratie zonder informatie en zijn weg.
+   Typografie, glas en toegankelijkheid zijn verfijnd. */
+
+body {
+  font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: linear-gradient(180deg, #edf2f9 0%, #f7f9fc 55%, #edf1f7 100%);
+}
+@media (prefers-color-scheme: dark) {
+  body { background: linear-gradient(180deg, #0a1220 0%, #0c1526 55%, #090f1c 100%); }
+}
+
+.aurora { display: none; }
+
+.topbar {
+  background: rgba(255, 255, 255, 0.74);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.7);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+@media (prefers-color-scheme: dark) {
+  .topbar { background: rgba(10, 18, 32, 0.72); border-bottom-color: rgba(148, 163, 184, 0.14); }
+}
+
+/* Hero: weertype als kleurveld. Alle tinten blijven donker genoeg voor de
+   witte tekst. De !important is nodig omdat de glas-laag de hero-achtergrond
+   anders overschoeft; .hero-card.sky-x heeft hogere specificiteit dan .hero-card. */
+.hero-card.sky-clear   { background: linear-gradient(140deg, #075985 0%, #0284c7 52%, #38bdf8 115%) !important; }
+.hero-card.sky-partly  { background: linear-gradient(140deg, #1e40af 0%, #3b82f6 55%, #60a5fa 115%) !important; }
+.hero-card.sky-cloudy  { background: linear-gradient(140deg, #3f4c5f 0%, #5b6b80 55%, #7c8ba1 115%) !important; }
+.hero-card.sky-fog     { background: linear-gradient(140deg, #475569 0%, #5f7089 55%, #7c8ba1 115%) !important; }
+.hero-card.sky-drizzle { background: linear-gradient(140deg, #164e63 0%, #0e7490 55%, #0891b2 115%) !important; }
+.hero-card.sky-rain    { background: linear-gradient(140deg, #1e293b 0%, #334155 55%, #475569 115%) !important; }
+.hero-card.sky-snow    { background: linear-gradient(140deg, #3b4a63 0%, #5b7291 55%, #7d9fc4 115%) !important; }
+.hero-card.sky-storm   { background: linear-gradient(140deg, #0b1220 0%, #1e293b 55%, #312e81 125%) !important; }
+.hero-card.sky-night   { background: linear-gradient(140deg, #070d1d 0%, #101a35 55%, #1e2a52 115%) !important; }
+
+.hero-card::before { animation: none; background: none; }
+
+.hero-card > canvas.hero-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
