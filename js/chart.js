@@ -23,9 +23,14 @@
     const pw = canvas.parentElement ? canvas.parentElement.clientWidth : 0;
     const cw = canvas.clientWidth || 0;
     const width = pw > 20 ? pw - 2 : (cw > 20 ? cw : 640);
-    const height = parseInt(canvas.getAttribute("height"), 10) || 180;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
+    /* Originele CSS-hoogte bewaren in dataset: canvas.height overschrijft het
+       height-attribuut. Lezen we dat attribuut bij elke setup opnieuw, dan
+       vermenigvuldigt de hoogte bij elke redraw met dpr (mobiel dpr 2/3: de
+       grafiek wordt bij het scrollen steeds hoger). */
+    if (!canvas.dataset.baseHeight) canvas.dataset.baseHeight = canvas.getAttribute("height") || "180";
+    const height = parseInt(canvas.dataset.baseHeight, 10) || 180;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
     canvas.style.width = width + "px";
     canvas.style.height = height + "px";
     const ctx = canvas.getContext("2d");
