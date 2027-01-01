@@ -13,16 +13,15 @@
 <!-- Leaflet wordt lazy geladen in js/radar.js zodra een radar nodig is -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="css/climora.css?v=20261216ui25" />
+  <link rel="stylesheet" href="css/modern-2027.css?v=20270101design1" />
   <meta name="theme-color" content="#cde7ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 </head>
 <body>
-  <!-- Levende aurora-achtergrond: hierdoor leest het glas echt als glas -->
-  <div class="aurora" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
   <!-- ── Laadscherm ─────────────────────────────────── -->
   <div id="loading" class="loading-screen">
     <div class="spinner"></div>
@@ -78,7 +77,6 @@
       <section id="page-home" class="page">
         <div class="grid-2">
           <div class="hero-card" id="hero-card">
-            <div class="hero-scene" id="hero-scene" aria-hidden="true"></div>
             <div class="hero-top">
               <h2 id="hero-verdict" class="hero-verdict">—</h2>
               <button type="button" class="hd-live" id="hero-live">LIVE</button>
@@ -237,6 +235,6 @@
   <script src="js/caelia.js?v=20261216ui25"></script>
   <script src="js/chart.js?v=20261216ui25"></script>
   <script src="js/radar.js?v=20261216ui25"></script>
-  <script src="js/main.js?v=20261216ui25"></script>
+  <script src="js/main.js?v=20270101design1"></script>
 </body>
 </html>
