@@ -127,16 +127,17 @@
   }
 
   /* ── Open-Meteo multi-model forecast (dag 1–16) ────── */
-  /* 8 nationale/globale modellen via Open-Meteo + MET Norway API = 9 bronnen */
+  /* 9 nationale/globale modellen via Open-Meteo + MET Norway API = 10 bronnen */
   const OM_MODELS = [
-    { id: "ecmwf_ifs025", name: "ECMWF IFS", weight: 0.22 },
-    { id: "icon_seamless", name: "DWD ICON", weight: 0.18 },
-    { id: "gfs_seamless", name: "NOAA GFS", weight: 0.16 },
-    { id: "metno_seamless", name: "MET Norway", weight: 0.12 },
+    { id: "ecmwf_ifs025", name: "ECMWF IFS", weight: 0.20 },
+    { id: "icon_seamless", name: "DWD ICON", weight: 0.16 },
+    { id: "gfs_seamless", name: "NOAA GFS", weight: 0.15 },
+    { id: "metno_seamless", name: "MET Norway", weight: 0.11 },
     { id: "knmi_seamless", name: "KNMI HARMONIE", weight: 0.12 },
     { id: "meteofrance_seamless", name: "Météo-France", weight: 0.09 },
     { id: "ukmo_seamless", name: "UK Met Office", weight: 0.06 },
     { id: "jma_seamless", name: "JMA (Japan)", weight: 0.05 },
+    { id: "gem_global", name: "GEM (Canada)", weight: 0.06 },
   ];
 
   const DAILY_VARS = "weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant,pressure_msl_mean,sunrise,sunset";

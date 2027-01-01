@@ -13,15 +13,15 @@
 
   const PHYSICAL = [
     {
-      name: "Open-Meteo multi-model", sub: "8 modellen \u00b7 gewogen combinatie \u00b7 ECMWF/DWD/NOAA/MET/KNMI/M\u00e9t\u00e9o-France/UKMO/JMA", status: "active",
+      name: "Open-Meteo multi-model", sub: "9 modellen \u00b7 gewogen combinatie \u00b7 ECMWF/DWD/NOAA/MET/KNMI/M\u00e9t\u00e9o-France/UKMO/JMA/GEM", status: "active",
       desc: {
-        nl: "Combineert ACHT fysieke weermodellen dagelijks tot één ensemble (dag 1–16), gewichten worden bijgesteld op basis van geverifieerde voorspellingen.",
-        en: "Daily weighted combination of EIGHT physical weather models into one ensemble (day 1–16); weights adapt from verified predictions.",
-        de: "T\u00e4gliche gewichtete Kombination von ACHT physikalischen Modellen zu einem Ensemble (Tag 1\u201316); Gewichte lernen aus \u00fcberpr\u00fcften Vorhersagen.",
+        nl: "Combineert NEGEN fysieke weermodellen dagelijks tot één ensemble (dag 1–16), gewichten worden bijgesteld op basis van geverifieerde voorspellingen.",
+        en: "Daily weighted combination of NINE physical weather models into one ensemble (day 1–16); weights adapt from verified predictions.",
+        de: "T\u00e4gliche gewichtete Kombination von NEUN physikalischen Modellen zu einem Ensemble (Tag 1\u201316); Gewichte lernen aus \u00fcberpr\u00fcften Vorhersagen.",
       },
     },
     {
-      name: "ECMWF IFS", sub: "ecmwf_ifs025 · IFS Cy49r1 · 0,25° · gewicht 0,30", status: "active",
+      name: "ECMWF IFS", sub: "ecmwf_ifs025 · IFS Cy49r1 · 0,25° · gewicht 0,20", status: "active",
       desc: {
         nl: "Europees hoofdemodel (ECMWF) — het meest betrouwbaar op middellange termijn.",
         en: "European flagship model (ECMWF) — strongest in the medium range.",
@@ -29,7 +29,7 @@
       },
     },
     {
-      name: "DWD ICON", sub: "icon_seamless · ICON global/D2 · 0,25° · gewicht 0,25", status: "active",
+      name: "DWD ICON", sub: "icon_seamless · ICON global/D2 · 0,25° · gewicht 0,16", status: "active",
       desc: {
         nl: "Duits weermodel (DWD) met uitstekende details rond fronten en neerslag.",
         en: "German model (DWD), excellent detail around fronts and precipitation.",
@@ -37,7 +37,7 @@
       },
     },
     {
-      name: "NOAA GFS", sub: "gfs_seamless · GFS 0.25 · 0,25° · gewicht 0,25", status: "active",
+      name: "NOAA GFS", sub: "gfs_seamless · GFS 0.25 · 0,25° · gewicht 0,15", status: "active",
       desc: {
         nl: "Amerikaans globaal model — onafhankelijke blik (losse data-assimilatie).",
         en: "American global model — an independent view (separate data assimilation).",
@@ -45,11 +45,19 @@
       },
     },
     {
-      name: "MET Norway", sub: "metno_seamless + eigen MET API · gewicht 0,20 (+0,20)", status: "active",
+      name: "MET Norway", sub: "metno_seamless + eigen MET API · gewicht 0,11 (+0,12)", status: "active",
       desc: {
         nl: "Scandinavisch hogeresolutiemodel, twee keer aanwezig: via Open-Meteo én via de eigen MET Norway API.",
         en: "Scandinavian high-resolution model, present twice: via Open-Meteo and via the dedicated MET Norway API.",
         de: "Skandinavisches Hochaufl\u00f6sendes Modell, doppelt vorhanden: via Open-Meteo und via die eigene MET-Norway-API.",
+      },
+    },
+    {
+      name: "GEM", sub: "gem_global · Environment and Climate Change Canada · 0,25° · gewicht 0,06 · dag 1–10", status: "active",
+      desc: {
+        nl: "Canadees onafhankelijk globally model — negende bron in het ensemble; levert data tot dag 10, daarna valt het automatisch weg.",
+        en: "Canadian independent global model — ninth source in the ensemble; data up to day 10, then it drops out automatically.",
+        de: "Kanadisches unabhängiges Globalmodell — neunte Quelle im Ensemble; Daten bis Tag 10, danach fällt es automatisch weg.",
       },
     },
     {

@@ -46,7 +46,7 @@ Dubbelklik op `index.html` — de site werkt ook zonder server (alle API's draai
 ## Hoe het werkt
 
 ```
-Open-Meteo (4 modellen) + MET Norway ──► gewogen combinatie ──► dag 1–16 + band
+Open-Meteo (9 modellen) + MET Norway ──► gewogen combinatie ──► dag 1–16 + band
         │                                                    │
         ▼                                                    ▼
   30-jaar archief ──► CAELIA (klimaat + analoge dagen + regimes) ──► dag 17–40
