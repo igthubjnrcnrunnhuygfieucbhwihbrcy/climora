@@ -239,9 +239,13 @@
     /* Fase 1 — snel: alleen wat de app direct bruikbaar maakt. De bezoeker
        ziet het weer binnen enkele seconden in plaats van na alles. */
     setLoadingStep("load_sources");
-    const [modelsRes, metNoRes, min15Res, hourlyRes] = await Promise.allSettled([
+    /* NWS is een onafhankelijke bron maar dekt alleen de Verenigde Staten;
+       elders overslaan we de call in plaats van een fout te tonen. */
+    const isUS = loc.countryCode === "US" || /united states|^\s*us(a)?\s*$/i.test(loc.country || "");
+    const [modelsRes, metNoRes, nwsRes, min15Res, hourlyRes] = await Promise.allSettled([
       Promise.allSettled(API().OM_MODELS.map(m => API().fetchOmModel(loc.lat, loc.lon, m.id))),
       API().fetchMetNo(loc.lat, loc.lon),
+      isUS ? API().fetchNws(loc.lat, loc.lon) : Promise.resolve(null),
       API().fetchMinutely15(loc.lat, loc.lon),
       API().fetchHourly(loc.lat, loc.lon),
     ]);
@@ -269,6 +273,10 @@
       models.push({ modelId: "metno_api", name: "MET Norway", daily: metNoRes.value.daily });
       sourcesOk.add("MET Norway API");
     } else sourcesFail.add("MET Norway API");
+    if (nwsRes.status === "fulfilled" && nwsRes.value) {
+      models.push({ modelId: "nws_api", name: "NWS (VS)", daily: nwsRes.value.daily });
+      sourcesOk.add("NWS (VS)");
+    } else if (isUS) sourcesFail.add("NWS (VS)");
     state.sourcesOk = [...sourcesOk];
     state.sourcesFail = [...sourcesFail];
 

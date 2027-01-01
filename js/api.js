@@ -1,6 +1,6 @@
 /* ClimoraWeather — API-laag: alle bronnen zijn sleutelloos (gratis).
  * Bronnen: Open-Meteo (forecast/ensemble/archief/air-quality/geocoding),
- * MET Norway, BigDataCloud, geojs.io, RainViewer, MeteoAlarm (via CORS-proxy). */
+ * MET Norway, NWS (Verenigde Staten), BigDataCloud, geojs.io, RainViewer, MeteoAlarm (via CORS-proxy). */
 (function () {
   "use strict";
 
@@ -521,9 +521,83 @@
     };
   }
 
+  /* ── US National Weather Service (onafhankelijke bron, alleen Verenigde Staten) ──
+   * Sleutelloos en CORS-vrij. Levert dag-/nachtperiodes met temperatuur (°F),
+   * neerslagkans (%) en wind (mph). Neerslaghoeveelheid in mm levert NWS niet,
+   * dus die blijft bewust onbekend (null) in plaats van geschat. */
+  const NWS_DIR = { N: 0, NNE: 22.5, NE: 45, ENE: 67.5, E: 90, ESE: 112.5, SE: 135, SSE: 157.5,
+    S: 180, SSW: 202.5, SW: 225, WSW: 247.5, W: 270, WNW: 292.5, NW: 315, NNW: 337.5 };
+  const nwsFToC = f => Math.round((f - 32) * 5 / 9 * 10) / 10;
+  function nwsCode(text) {
+    const t = String(text || "").toLowerCase();
+    if (t.includes("thunder")) return 95;
+    if (t.includes("snow") || t.includes("sleet") || t.includes("wintry")) return 71;
+    if (t.includes("fog") || t.includes("mist") || t.includes("haze")) return 45;
+    if (t.includes("rain") || t.includes("shower") || t.includes("drizzle")) return 63;
+    if (t.includes("partly") || t.includes("mostly sunny") || t.includes("sunny")) return 2;
+    return 3;
+  }
+  function nwsWindMs(str) {
+    if (!str) return null;
+    const nums = String(str).match(/\d+(\.\d+)?/g);
+    if (!nums || !nums.length) return 0; /* "Calm" */
+    return Math.round(Math.max(...nums.map(Number)) * 0.44704 * 10) / 10; /* mph -> m/s */
+  }
+  async function fetchNws(lat, lon) {
+    try {
+      const pts = await jfetch(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`);
+      const fcUrl = pts && pts.properties && pts.properties.forecast;
+      if (!fcUrl) return null;
+      const fc = await jfetch(fcUrl);
+      const periods = fc && fc.properties && fc.properties.periods;
+      if (!Array.isArray(periods) || !periods.length) return null;
+      const byDate = new Map();
+      for (const p of periods) {
+        const m = String(p.startTime || "").match(/^(\d{4}-\d{2}-\d{2})T/);
+        if (!m || p.temperature == null) continue;
+        if (!byDate.has(m[1])) byDate.set(m[1], []);
+        byDate.get(m[1]).push(p);
+      }
+      const dates = [...byDate.keys()].sort();
+      const daily = {
+        time: dates,
+        temperature_2m_max: [], temperature_2m_min: [],
+        precipitation_sum: [], precipitation_probability_max: [],
+        wind_speed_10m_max: [], wind_direction_10m_dominant: [], weather_code: [],
+      };
+      for (const date of dates) {
+        const list = byDate.get(date);
+        const dayP = list.filter(p => p.isDaytime);
+        const nightP = list.filter(p => !p.isDaytime);
+        const tmax = Math.max(...(dayP.length ? dayP : list).map(p => p.temperature));
+        const tmin = Math.min(...(nightP.length ? nightP : list).map(p => p.temperature));
+        const pop = list.map(p => p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value).filter(v => v != null);
+        let windMax = -1, windDir = null, code = 3;
+        for (const p of list) {
+          const w = nwsWindMs(p.windSpeed);
+          if (w != null && w > windMax) {
+            windMax = w;
+            const dir = String(p.windDirection || "").toUpperCase();
+            windDir = NWS_DIR[dir] != null ? NWS_DIR[dir] : null;
+          }
+          const c = nwsCode(p.shortForecast);
+          if (c === 95 || c === 71 || c === 63) code = c; /* ernstigste signaal wint */
+        }
+        daily.temperature_2m_max.push(nwsFToC(tmax));
+        daily.temperature_2m_min.push(nwsFToC(tmin));
+        daily.precipitation_sum.push(null);
+        daily.precipitation_probability_max.push(pop.length ? Math.max(...pop) : null);
+        daily.wind_speed_10m_max.push(windMax >= 0 ? windMax : null);
+        daily.wind_direction_10m_dominant.push(windDir);
+        daily.weather_code.push(code);
+      }
+      return { modelId: "nws_api", name: "NWS (VS)", daily };
+    } catch { return null; }
+  }
+
   window.ClimoraAPI = {
     jfetch, wasFromCache, geocodeSearch, reverseGeocode, ipLocate, gpsLocate,
-    OM_MODELS, fetchOmModel, fetchMetNo, fetchHourly, fetchMinutely15, fetchAirQuality,
+    OM_MODELS, fetchOmModel, fetchMetNo, fetchNws, fetchHourly, fetchMinutely15, fetchAirQuality,
     fetchArchive, fetchPastActuals, fetchWarnings, fetchRadarFrames, fetchCirculation, fetchSeasonal,
     fetchTeleconnection, parseTeleDaily, parseOni,
   };

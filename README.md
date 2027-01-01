@@ -57,7 +57,7 @@ Open-Meteo (9 modellen) + MET Norway ──► gewogen combinatie ──► dag 
 
 | Module | Functie |
 |---|---|
-| [js/api.js](js/api.js) | Alle bronnen: [Open-Meteo](https://open-meteo.com/), [MET Norway](https://api.met.no/), [RainViewer](https://www.rainviewer.com/), [MeteoAlarm](https://meteoalarm.org/) |
+| [js/api.js](js/api.js) | Alle bronnen: [Open-Meteo](https://open-meteo.com/), [MET Norway](https://api.met.no/), [NWS (VS)](https://api.weather.gov/), [RainViewer](https://www.rainviewer.com/), [MeteoAlarm](https://meteoalarm.org/) |
 | [js/captain.js](js/captain.js) | AI Captain — leerlus in localStorage |
 | [js/caelia.js](js/caelia.js) | CAELIA — dag 17–40 |
 | [js/main.js](js/main.js) | Orchestratie en weergave |
